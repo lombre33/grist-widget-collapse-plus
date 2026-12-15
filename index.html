@@ -5,89 +5,133 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Collapse+</title>
   <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-  <script src="collapse-plus.js?v=7" defer></script>
+  <script src="collapse-plus.js?v=8" defer></script>
   <style>
     /* Charte Grist Factory, en discret : une base de gris, un seul bleu, police du système, coins arrondis, 4,5:1 au moins (jetons du kit commun). */
     :root {
-      --surface: #ffffff; --border: #dde2ea; --border-strong: #c3cad6; --text: #1b2430; --text-muted: #5f6b7e;
-      --accent: #2f6fed; --accent-ink: #2558c4; --on-accent: #ffffff; --danger-ink: #c53030; --radius-sm: 7px; --scrim: rgba(15, 23, 42, .45);
+      --surface: #ffffff; --surface-sunken: #eef1f6; --border: #dde2ea; --border-strong: #c3cad6; --text: #1b2430; --text-muted: #5f6b7e;
+      --accent: #2f6fed; --accent-solid: #2f6fed; --on-accent: #ffffff; --accent-ink: #2558c4; --accent-soft: #e8f0fe; --accent-soft-border: #c7dbfd;
+      --danger-ink: #c53030; --radius-sm: 7px;
       --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      --rule: 6px; /* hauteur du filet sous les noms */
+      --row: min(20px, calc(100vh - 8px)); /* hauteur d'un contrôle : 20 px, moins si le cadre est plus bas que 28 px */
       color-scheme: light;
     }
     :root[data-grist-appearance="dark"] {
-      --surface: #1e2430; --border: #323b4b; --border-strong: #465166; --text: #e7ecf5; --text-muted: #9aa6bb;
-      --accent-ink: #74a3f7; --danger-ink: #f08a8a; --scrim: rgba(3, 6, 12, .62); color-scheme: dark;
+      --surface: #1e2430; --surface-sunken: #262e3c; --border: #323b4b; --border-strong: #465166; --text: #e7ecf5; --text-muted: #9aa6bb;
+      --accent: #5b91f5; --accent-ink: #74a3f7; --accent-soft: #24324b; --accent-soft-border: #35507d; --danger-ink: #f08a8a; color-scheme: dark;
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-grist-appearance]) {
-        --surface: #1e2430; --border: #323b4b; --border-strong: #465166; --text: #e7ecf5; --text-muted: #9aa6bb;
-        --accent-ink: #74a3f7; --danger-ink: #f08a8a; --scrim: rgba(3, 6, 12, .62); color-scheme: dark;
+        --surface: #1e2430; --surface-sunken: #262e3c; --border: #323b4b; --border-strong: #465166; --text: #e7ecf5; --text-muted: #9aa6bb;
+        --accent: #5b91f5; --accent-ink: #74a3f7; --accent-soft: #24324b; --accent-soft-border: #35507d; --danger-ink: #f08a8a; color-scheme: dark;
       }
     }
 
     * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; background: transparent; color: var(--text); font: 12px/1.35 var(--font-ui); }
-    main { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+    html, body { height: 100%; margin: 0; background: transparent; color: var(--text); font: 12px/1.3 var(--font-ui); }
+    main { position: relative; height: 100%; overflow: hidden; }
     .cp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .cp-status { position: absolute; top: 2px; right: 6px; z-index: 3; padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface); color: var(--danger-ink); }
+    .cp-sprite { display: none; }
+    svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .cp-status { position: absolute; top: 50%; right: 6px; z-index: 3; transform: translateY(-50%); padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface); color: var(--danger-ink); }
     .cp-status:empty { display: none; }
 
-    /* La règle (22 px), collée au bas du cadre, juste au-dessus des en-têtes. Pas de barre de défilement native : une zone de 5 px en haut porte un trait fin,
-       visible au survol de la règle ; on le glisse à la souris (il grossit alors un peu). */
-    .cp-groups { margin-top: auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    /* Une seule ligne, sur toute la hauteur du cadre : à gauche la marge des numéros de ligne (fixe, comme dans la grille), puis la règle qui défile.
+       Chaque rangée est faite de deux zones qui ne se recouvrent jamais : les noms (centrés dans la hauteur qui reste) et, tout en bas, le filet (6 px). */
+    .cp-bar { display: flex; height: 100%; }
+    .cp-gutter { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 3px; padding: 0 0 var(--rule) 2px; white-space: nowrap; }
+    .cp-groups { flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
     .cp-groups::-webkit-scrollbar { display: none; }
-    .cp-ruler { position: relative; height: 22px; min-width: 100%; }
-    .cp-thumb { position: absolute; top: 0; z-index: 2; height: 5px; opacity: 0; cursor: grab; touch-action: none; transition: opacity .2s; }
-    .cp-thumb::after { content: ''; position: absolute; inset: 1px 0; border-radius: 2px; background: var(--text-muted); transition: inset .15s; }
-    .cp-thumb:hover::after, .cp-thumb.is-held::after { inset: 0; }
-    .cp-thumb.is-held { cursor: grabbing; }
-    main:hover .cp-thumb { opacity: .45; }
-    main .cp-thumb:hover, main .cp-thumb.is-held { opacity: .85; }
+    .cp-ruler { position: relative; flex: none; align-self: stretch; min-width: 100%; }
+    /* Pas de barre de défilement : on fait glisser la règle (elle ne suit pas la grille, que Grist ne montre pas au widget). */
+    .cp-groups.is-wide { cursor: grab; }
+    .cp-groups.is-panning { cursor: grabbing; user-select: none; }
 
-    /* Boutons : discrets (transparents, un filet au survol). */
-    button, input[type="text"] { font: inherit; color: var(--text); }
-    .cp-corner, .cp-group, .cp-del, dialog button { height: 17px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
-    .cp-corner { position: absolute; bottom: 1px; height: 16px; width: 22px; padding: 0; border-color: var(--border); }
-    .cp-corner.is-wide { width: auto; padding: 0 8px; }
-    #cp-new { border-style: dashed; }
-    #cp-next:not(:disabled), #cp-create:not(:disabled), .cp-primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-    button:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface); }
+    /* Boutons : transparents, un fond léger au survol. Une icône (trait de 1,5 px, couleur du texte) ou un nom ; jamais d'emoji. */
+    button, input { font: inherit; color: var(--text); }
+    button { display: inline-flex; align-items: center; height: var(--row); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--surface-sunken); }
     :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     :disabled { opacity: .55; cursor: not-allowed; }
+    .cp-tool { justify-content: center; width: var(--row); color: var(--text-muted); }
+    .cp-tool:hover:not(:disabled) { color: var(--text); }
+    .cp-tool.is-wide { width: auto; gap: 6px; padding: 0 9px 0 7px; font-weight: 600; }
+    #cp-new { border: 1px dashed var(--border-strong); }
+    #cp-next:not(:disabled), #cp-create:not(:disabled), .cp-primary { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); }
+    #cp-next:hover:not(:disabled), #cp-create:hover:not(:disabled), .cp-primary:hover { background: var(--accent-solid); filter: brightness(.92); }
 
-    /* Un groupe ouvert : un filet sur ses colonnes, son « − » et son nom au-dessus ; replié : un « + » sur la jonction (plusieurs se suivent). */
-    .cp-bracket { position: absolute; bottom: 0; height: 22px; }
-    .cp-bracket:not(.is-draft)::after { content: ''; position: absolute; inset: auto 1px 0; height: 4px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: 3px 3px 0 0; }
-    .cp-junction { position: absolute; bottom: 0; display: flex; gap: 4px; height: 22px; transform: translateX(-11px); }
-    .cp-group { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px 0 3px; white-space: nowrap; }
-    .cp-bracket .cp-group { position: absolute; top: 5px; left: 0; max-width: calc(100% - 18px); }
-    .cp-closed { position: relative; top: 5px; }
-    .cp-sign { display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid var(--border-strong); border-radius: 3px; font-weight: 700; line-height: 1; }
-    .cp-closed .cp-sign { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-    .cp-closed .cp-label { color: var(--accent-ink); }
-    .cp-label { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
-    .cp-del { color: var(--text-muted); opacity: 0; }
-    .cp-bracket .cp-del { position: absolute; top: 5px; right: 2px; }
-    :is(.cp-bracket, .cp-closed):hover .cp-del, .cp-del:focus-visible { opacity: 1; }
+    /* Un groupe ouvert : son nom (avec « − ») au-dessus d'un filet qui couvre ses colonnes ; le × n'apparaît qu'au survol. */
+    .cp-bracket, .cp-junction { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding-bottom: var(--rule); }
+    .cp-bracket::after { content: ''; position: absolute; inset: auto 1px 1px; height: 5px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: 3px 3px 0 0; pointer-events: none; }
+    .cp-bracket:hover::after { border-color: var(--text-muted); }
+    .cp-group { position: relative; gap: 6px; min-width: 0; padding: 0 8px 0 5px; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
+    .cp-group:hover:not(:disabled) { color: var(--text); }
+    .cp-bracket .cp-group { left: 0; position: sticky; } /* le nom reste visible quand le groupe dépasse à gauche */
+    .cp-sign { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 50%; }
+    .cp-sign svg { width: 8px; height: 8px; stroke-width: 1.6; }
+    .cp-label { overflow: hidden; text-overflow: ellipsis; }
+    .cp-del { justify-content: center; width: var(--row); margin-left: auto; color: var(--text-muted); opacity: 0; }
+    .cp-del:hover:not(:disabled) { color: var(--danger-ink); }
+    .cp-bracket:hover .cp-del, .cp-closed:hover .cp-del, .cp-del:focus-visible { opacity: 1; }
 
-    /* Création d'un groupe : une case par colonne, puis le nom dans l'accolade. */
-    .cp-pick { position: absolute; bottom: 1px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-    .cp-name { position: absolute; inset: 5px 4px auto; height: 17px; min-width: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+    /* Un groupe replié : une pastille bleue pâle posée à la jonction (plusieurs se suivent) ; le nombre de colonnes cachées cède la place au × au survol.
+       L'éventuel groupe ouvert qui commence au même endroit décale son nom (padding posé par le script) : rien ne se recouvre. */
+    .cp-junction { z-index: 1; gap: 4px; width: max-content; pointer-events: none; }
+    .cp-closed { position: relative; display: inline-flex; align-items: center; height: var(--row); border: 1px solid var(--accent-soft-border); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-ink); pointer-events: auto; }
+    .cp-closed .cp-group { height: calc(var(--row) - 2px); padding: 0 8px 0 4px; color: inherit; }
+    .cp-closed .cp-group:hover:not(:disabled) { background: transparent; color: inherit; }
+    .cp-closed:hover { border-color: var(--accent-ink); } /* le survol ne change pas le fond : le texte garde son contraste en clair comme en sombre */
+    .cp-closed .cp-sign { border-color: var(--accent-ink); }
+    .cp-closed .cp-label { max-width: 160px; }
+    .cp-count { min-width: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .cp-closed .cp-del { position: absolute; right: 1px; width: calc(var(--row) - 4px); height: calc(var(--row) - 4px); margin: 0; border-radius: 5px; color: var(--accent-ink); }
+    .cp-closed:hover .cp-count { visibility: hidden; }
 
-    /* La question de la table, sur la même ligne (le cadre ne fait que 27 px : on retire les limites de taille du <dialog>). */
-    dialog { width: calc(100% - 12px); max-width: none; max-height: none; margin: auto; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
-    dialog::backdrop { background: var(--scrim); }
-    dialog form { display: flex; align-items: center; gap: 8px; }
+    /* Création d'un groupe : chaque colonne est une case aussi large qu'elle (cliquer n'importe où dessus), puis le nom se tape dans le filet bleu du futur groupe. */
+    .cp-pick { position: absolute; top: 2px; bottom: calc(var(--rule) + 2px); display: grid; place-content: center; margin: 0; border: 1px dashed var(--border-strong); border-radius: 6px; appearance: none; background: transparent; color: var(--accent-ink); cursor: pointer; }
+    .cp-pick:hover:not(:disabled) { background: var(--surface-sunken); }
+    .cp-pick:checked { border: 1px solid var(--accent-soft-border); background: var(--accent-soft); }
+    .cp-pick::before { content: ''; width: 4px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); opacity: 0; }
+    .cp-pick:checked::before { opacity: 1; }
+    .cp-pick:disabled { border-style: solid; border-color: transparent; background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px); opacity: .7; cursor: not-allowed; }
+    .cp-pick:focus-visible { outline-offset: -2px; }
+    .cp-bracket.is-draft::after { border-color: var(--accent); }
+    .cp-bracket.is-draft::before { content: ''; position: absolute; inset: 2px 1px calc(var(--rule) + 2px); border-radius: 6px; background: var(--accent-soft); }
+    .cp-name { position: relative; flex: 1; min-width: 0; height: var(--row); margin: 0 5px; padding: 0 8px; outline-offset: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+
+    /* La question de la table : elle prend toute la ligne (le cadre est fin : on retire les limites de taille du <dialog>, et le voile n'a rien à assombrir). */
+    dialog { inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0 8px; border: 0; background: var(--surface); color: var(--text); }
+    dialog::backdrop { background: transparent; }
+    dialog form { display: flex; align-items: center; height: 100%; gap: 8px; }
     dialog strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     dialog button { padding: 0 10px; border-color: var(--border-strong); }
+
+    @media (prefers-reduced-motion: no-preference) {
+      button, .cp-bracket::after, .cp-del { transition: background-color .12s, color .12s, border-color .12s, opacity .12s; }
+    }
+    @media (forced-colors: active) {
+      .cp-pick:checked { appearance: auto; }
+    }
   </style>
 </head>
 <body>
   <main>
     <h1 class="cp-sr">Collapse+</h1>
     <output id="cp-status" class="cp-status"></output>
-    <i id="cp-thumb" class="cp-thumb" aria-hidden="true" hidden></i>
-    <div id="cp-groups" class="cp-groups" role="toolbar" aria-label="Collapse+"></div>
+    <svg class="cp-sprite" aria-hidden="true">
+      <svg id="cp-i-plus" viewBox="0 0 12 12"><path d="M6 2.5v7M2.5 6h7"/></svg>
+      <svg id="cp-i-minus" viewBox="0 0 12 12"><path d="M2.5 6h7"/></svg>
+      <svg id="cp-i-check" viewBox="0 0 12 12"><path d="M2.5 6.5 5 9l4.5-5.5"/></svg>
+      <svg id="cp-i-close" viewBox="0 0 12 12"><path d="m3 3 6 6M9 3 3 9"/></svg>
+      <svg id="cp-i-next" viewBox="0 0 12 12"><path d="M2.5 6h7M6.5 3l3 3-3 3"/></svg>
+      <svg id="cp-i-fold" viewBox="0 0 12 12"><path d="m2.5 3.5 2.5 2.5-2.5 2.5M9.5 3.5 7 6l2.5 2.5"/></svg>
+      <svg id="cp-i-unfold" viewBox="0 0 12 12"><path d="M5 3.5 2.5 6 5 8.5M7 3.5 9.5 6 7 8.5"/></svg>
+    </svg>
+    <div class="cp-bar" role="toolbar" aria-label="Collapse+">
+      <div id="cp-gutter" class="cp-gutter"></div>
+      <div id="cp-groups" class="cp-groups"></div>
+    </div>
   </main>
 </body>
 </html>

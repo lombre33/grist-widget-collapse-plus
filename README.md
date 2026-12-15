@@ -13,9 +13,9 @@ Un petit widget d'une seule ligne, posé au-dessus d'une vue table. Vous regroup
 Une table aux nombreuses colonnes, avec des familles entières (les colonnes de cofinancement, celles d'une année…) dont vous n'avez besoin que de temps en temps : Grist sait masquer des colonnes une à une, pas par paquets (la demande est ouverte depuis 2022 : [grist-core #320](https://github.com/gristlabs/grist-core/issues/320)). Collapse+ comble ce manque :
 
 - **Vous décidez des groupes.** Rien n'est deviné : vous cochez les colonnes, vous nommez le groupe.
-- **Calé sur la vraie grille.** Chaque groupe est un filet posé sur ses colonnes, aligné sur leurs largeurs réelles, même quand vous les élargissez ou les rétrécissez à la main.
+- **Calé sur la vraie grille.** Chaque groupe est un nom posé sur un filet qui couvre ses colonnes, aligné sur leurs largeurs réelles, même quand vous les élargissez ou les rétrécissez à la main.
 - **Rien ne se perd.** Replier retire les colonnes de la vue (comme « Masquer la colonne » de Grist) ; déplier les remet à leur place, avec leur largeur et leurs options d'affichage.
-- **Discret.** Une seule ligne fine, fond transparent, clair ou sombre, en français ou en anglais selon votre Grist.
+- **Discret.** Une seule ligne fine, fond transparent, sans barre de défilement, clair ou sombre, en français ou en anglais selon votre Grist. Les noms ne sont jamais recouverts : ni par le filet, ni par une pastille voisine.
 
 | Groupes ouverts | Groupes repliés |
 | :---: | :---: |
@@ -37,24 +37,24 @@ Une table aux nombreuses colonnes, avec des familles entières (les colonnes de 
 1. Sur la page de votre table : **Ajouter** › **Ajouter un widget à la page** (*Add widget to page*) › **Personnalisé** (*Custom*), choisissez la même table, puis **Ajouter à la page**.
 2. Dans la galerie : **URL personnalisée** (*Custom URL*), collez `https://lombre33.github.io/grist-widget-collapse-plus/`, puis confirmez l'avertissement de Grist sur les widgets inconnus.
 3. **Accès : accès complet au document** (*Full document access*), dans le panneau de droite. C'est indispensable : replier un groupe, c'est retirer des champs de la vue voisine, et Grist ne le permet qu'avec cet accès. Sans lui, le widget vous l'explique et vous dit où le donner.
-4. Réduisez la hauteur de la section du widget à **environ 28 px** et glissez-la au-dessus de la vue table.
+4. Réduisez la hauteur de la section du widget à **environ 26 px** (de 22 à 44 px, tout tient : les boutons se resserrent) et glissez-la au-dessus de la vue table.
 
 Vous préférez ne rien héberger ? Le widget tient en deux fichiers et se colle dans le **constructeur de widget** de Grist : voir [plus bas](#dans-le-constructeur-de-widget-de-grist).
 
 ## Utilisation
 
-- **Créer un groupe** : le « + » en pointillés dans le coin, à gauche. Cochez les colonnes (Maj + clic pour une plage), puis « → », tapez le nom dans le filet du futur groupe, Entrée. Échap revient en arrière, puis annule. Une colonne ne peut être que dans un groupe.
+- **Créer un groupe** : le « + » en pointillés dans la marge, à gauche. Chaque colonne devient une case aussi large qu'elle : cliquez-les (Maj + clic pour une plage), puis « → », tapez le nom dans le filet bleu du futur groupe, Entrée. Échap revient en arrière, puis annule. Une colonne ne peut être que dans un groupe.
   ![Création d'un groupe : une case par colonne, Maj + clic pour une plage](docs/creation.png)
-- **Replier / déplier** : le « − » ou le « + » d'un groupe. Un groupe replié devient un « + » à l'endroit où ses colonnes étaient.
-- **Tout replier / tout déplier** : le « − » (ou « + ») du coin.
-- **Supprimer un groupe** : le × qui apparaît quand on le survole (un groupe replié est d'abord déplié : aucune colonne perdue).
-- **Faire défiler la règle** : si la grille déborde, un trait fin apparaît en haut de la règle au survol. Glissez-le, ou utilisez la molette (Maj + molette aussi).
+- **Replier / déplier** : le « − » (ou le nom) d'un groupe. Un groupe replié devient une pastille bleue « + Nom 4 » à l'endroit où ses colonnes étaient ; le nombre dit combien de colonnes sont rangées.
+- **Tout replier / tout déplier** : le bouton à deux chevrons de la marge, à côté du « + ».
+- **Supprimer un groupe** : le × qui apparaît quand on le survole (sur une pastille, il remplace le nombre ; un groupe replié est d'abord déplié : aucune colonne perdue).
+- **Faire défiler la règle** : si la grille déborde, saisissez la règle sur un endroit vide (le curseur devient une main) et glissez-la, ou utilisez la molette. La marge de gauche reste en place, comme les numéros de ligne, et le nom d'un groupe qui dépasse à gauche reste visible.
 
 ## À savoir
 
 - **Le repli vaut pour tout le monde** : c'est la vue enregistrée du document qui change, pas un affichage personnel.
 - **Une table est créée dans votre document, avec votre accord.** Au premier groupe, une question vous est posée : « Créer la table du widget ? ». Elle s'appelle `CollapsePlus_Groups`, sans page, et garde vos groupes et, pour les colonnes repliées, leur place, largeur et options. Un refus n'écrit rien.
-- **Défilement horizontal** : Grist ne montre pas au widget le défilement de la grille (le widget vit dans un cadre d'un autre site). Si la grille défile, faites défiler la règle d'autant.
+- **Défilement horizontal** : Grist ne montre pas au widget le défilement de la grille (le widget vit dans un cadre d'un autre site). Si la grille défile, faites défiler la règle d'autant (glissez-la jusqu'à ce que les filets retombent sur les en-têtes).
 - **En lecture seule**, les boutons sont grisés.
 - **Limites** : les règles de style conditionnel propres à un champ ne sont pas gardées ; un groupe ne se renomme pas (supprimer puis recréer) ; pas encore mesuré sous Firefox ni sur un Grist auto-hébergé.
 - Vous venez d'une version d'avant le 15/12/2026 (deux tables) ? Au premier chargement, le widget ajoute la colonne manquante et reprend vos colonnes repliées. La table `CollapsePlus_State` est alors vidée et peut être supprimée.
@@ -103,4 +103,4 @@ Rien ne quitte le document : aucune requête vers un autre site, aucun stockage 
 
 **Collapse and expand groups of columns in Grist, Google Sheets-style.** A one-line widget placed above a table view: you group columns yourself (tick them, name the group), click − to collapse a group and + to bring it back exactly as it was (position, width, display options). Aligned on the real column widths, light and dark, French and English.
 
-Setup: add a *Custom* widget on the table's page, URL `https://lombre33.github.io/grist-widget-collapse-plus/`, **full document access** (it removes and restores fields of the neighbouring view in `_grist_Views_section_field`), and shrink the section to about 28 px above the table. One table, `CollapsePlus_Groups`, is created only with your consent. **No dependency** besides Grist's own plugin API script. The widget is two files, `index.html` and `collapse-plus.js`, which can also be pasted into Grist's custom widget builder (HTML and JavaScript tabs; not tested there yet). The change applies to the saved view, so to everyone who opens the document.
+Setup: add a *Custom* widget on the table's page, URL `https://lombre33.github.io/grist-widget-collapse-plus/`, **full document access** (it removes and restores fields of the neighbouring view in `_grist_Views_section_field`), and shrink the section to about 26 px above the table. One table, `CollapsePlus_Groups`, is created only with your consent. **No dependency** besides Grist's own plugin API script. The widget is two files, `index.html` and `collapse-plus.js`, which can also be pasted into Grist's custom widget builder (HTML and JavaScript tabs; not tested there yet). The change applies to the saved view, so to everyone who opens the document.
