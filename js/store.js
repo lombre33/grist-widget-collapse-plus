@@ -77,6 +77,12 @@ export async function readDocument() {
   };
 }
 
+// Une empreinte des champs d'une vue (colonne, place, largeur), de la table brute des champs ou de sa liste de lignes : change dès qu'on déplace ou redimensionne une colonne.
+export function fieldsSignature(fields, sectionId) {
+  const list = Array.isArray(fields) ? fields.map(f => [f.id, f.parentId, f.colRef, f.parentPos, f.width]) : (fields.id || []).map((id, i) => [id, fields.parentId[i], fields.colRef[i], fields.parentPos[i], fields.width[i]]);
+  return list.filter(f => f[1] === sectionId).map(f => f.join(':')).join('|');
+}
+
 // Les colonnes de la vue `sectionId` : visibles (un champ) ou repliées par le widget (une ligne d'état).
 export function sectionColumns(doc, sectionId) {
   const byCol = new Map();

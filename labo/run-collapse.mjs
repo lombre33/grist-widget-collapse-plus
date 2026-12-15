@@ -79,7 +79,7 @@ await frame.evaluate(async () => {
   const v = await grist.docApi.fetchTable('_grist_Views');
   const grid = s.id.find((id, i) => s.parentKey[i] === 'record' && s.parentId[i] > 0);
   const custom = s.id.find((id, i) => s.parentKey[i] === 'custom');
-  await grist.docApi.applyUserActions([['UpdateRecord', '_grist_Views', v.id[0], { layoutSpec: JSON.stringify({ children: [{ leaf: custom, size: 0.15 }, { leaf: grid, size: 0.85 }] }) }]]);
+  await grist.docApi.applyUserActions([['UpdateRecord', '_grist_Views', v.id[0], { layoutSpec: JSON.stringify({ children: [{ leaf: custom, size: 0.112 }, { leaf: grid, size: 0.888 }] }) }]]);
 }).catch(() => {});
 await page.waitForTimeout(1500);
 frame = await widgetFrame(/access=full/);
@@ -139,7 +139,7 @@ const headers = () => page.locator('.gridview_data_header .column_name .test-col
 
 // Au départ : AUCUN groupe deviné (ni par préfixe, ni autrement) ; un bouton « Nouveau groupe » et une phrase.
 check(await frame.locator('.cp-group').count() === 0, 'au départ : aucun groupe n’est deviné (pas de nom de colonne imposé)');
-check(await frame.locator('#cp-new').isVisible() && /Aucun groupe|No group/.test(await frame.locator('#cp-tools').innerText()), 'au départ : « Nouveau groupe » et la phrase « Aucun groupe »');
+check(await frame.locator('#cp-new').isVisible() && /Nouveau groupe|New group/.test(await frame.locator('#cp-new').innerText()), 'au départ : un seul bouton « Nouveau groupe »');
 
 // Une largeur et une option de champ propres à la vue, pour vérifier qu'elles reviennent.
 const before0 = await meta();
@@ -149,10 +149,12 @@ await page.waitForTimeout(500);
 const before = await meta();
 const headersBefore = await headers();
 await page.waitForTimeout(4500); // la relecture du widget (4 s) voit la nouvelle largeur
-check((await clipped()).length === 0, `la barre tient dans le cadre (${Math.round((await (await frame.frameElement()).boundingBox()).height)} px de haut)`);
+const bandHeight = Math.round((await (await frame.frameElement()).boundingBox()).height);
+check(bandHeight <= 30 && (await clipped()).length === 0, `un bandeau fin d'une seule ligne : ${bandHeight} px de haut, rien de coupé`);
 await page.screenshot({ path: join(SHOTS, `collapse-0-depart-${LANG}-${SCHEME}.png`) });
 
-// 1. Créer le groupe « Cofinancement » à la souris : « Nouveau groupe », cocher la première colonne puis Maj + clic sur la dernière, nommer.
+// 1. Créer « Cofinancement » à la souris, sur la même ligne : « Nouveau groupe », cocher la première colonne puis Maj + clic sur la dernière,
+// « → » : le nom se tape dans l'accolade, sur les colonnes choisies.
 const pickBox = label => frame.locator(`.cp-pick[data-label="${label}"]`);
 await frame.locator('#cp-new').click();
 await frame.locator('.cp-pick').first().waitFor();
@@ -160,25 +162,39 @@ const h0 = await headerBoxes();
 const o0 = (await (await frame.frameElement()).boundingBox()).x;
 const boxes = await frame.evaluate(() => [...document.querySelectorAll('.cp-pick')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.label, r.left + r.width / 2]; }));
 check(boxes.length === 13 && boxes.every(([label, x]) => h0[label] && x + o0 > h0[label].left && x + o0 < h0[label].right), `une case au milieu de chaque en-tête de la grille (${boxes.length} cases)`);
-check(await frame.locator('#cp-create').isDisabled(), '« Créer » grisé tant qu’il n’y a ni colonnes ni nom');
-check((await clipped()).length === 0, 'création d’un groupe : cases, nom et boutons tiennent dans le cadre');
+check(await frame.locator('#cp-next').isDisabled(), '« → » grisé tant que deux colonnes ne sont pas cochées');
+check((await clipped()).length === 0, 'création d’un groupe : cases et boutons tiennent dans la ligne');
 await page.screenshot({ path: join(SHOTS, `collapse-1-nouveau-groupe-${LANG}-${SCHEME}.png`) });
 await pickBox('cofinancement').click();
 await page.keyboard.down('Shift');
 await pickBox('Cofinanceur_P').click();
 await page.keyboard.up('Shift');
 check(await frame.locator('.cp-pick:checked').count() === 4, 'Maj + clic : les 4 colonnes de « cofinancement » à « Cofinanceur_P » sont cochées');
+await frame.locator('#cp-next').click();
+await frame.locator('.cp-name').waitFor();
+check(await frame.evaluate(() => document.activeElement?.classList.contains('cp-name')), 'le champ du nom a le focus');
+{
+  const h = await headerBoxes();
+  const o = (await (await frame.frameElement()).boundingBox()).x;
+  const r = await frame.evaluate(() => { const b = document.querySelector('.cp-bracket.is-draft').getBoundingClientRect(); return [b.left, b.right]; });
+  check(near(r[0] + o, h['cofinancement'].left) && near(r[1] + o, h['Cofinanceur_P'].right), 'le nom se tape dans l’accolade, sur les 4 colonnes choisies');
+}
+check(await frame.locator('#cp-create').isDisabled(), '« ✓ » grisé tant qu’il n’y a pas de nom');
+await page.keyboard.press('Escape');
+check(await frame.locator('.cp-pick:checked').count() === 4, 'Échap dans le nom : retour aux cases, colonnes toujours cochées');
+await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').fill('Cofinancement');
-check(await frame.locator('#cp-create').isEnabled(), '« Créer » s’active avec le nom et les colonnes');
+check(await frame.locator('#cp-create').isEnabled(), '« ✓ » s’active avec le nom');
 await frame.locator('#cp-create').click();
 await frame.locator('#cp-ask:not([hidden])').waitFor({ timeout: 5000 });
 check(await frame.evaluate(() => document.activeElement?.id === 'cp-ask-yes'), 'la question des tables a le focus sur « Créer les tables »');
+check((await clipped()).length === 0, 'la question des tables tient dans la ligne');
 await page.screenshot({ path: join(SHOTS, `collapse-2-question-${LANG}-${SCHEME}.png`) });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(800);
 const refused = await meta();
 check(refused.state === null && refused.groups === null, 'Échap : aucune table créée');
-check(await frame.locator('.cp-name').inputValue() === 'Cofinancement' && await frame.locator('.cp-pick:checked').count() === 4, 'le refus garde le brouillon (rien à ressaisir)');
+check(await frame.locator('.cp-name').inputValue() === 'Cofinancement', 'le refus garde le nom tapé (rien à ressaisir)');
 await frame.locator('#cp-create').click();
 await frame.locator('#cp-ask-yes').click();
 await frame.waitForFunction(() => document.querySelector('.cp-group') !== null, null, { timeout: 15000 });
@@ -186,7 +202,7 @@ const created = await meta();
 check(created.groups?.length === 1 && created.groups[0] === 'Cofinancement' && created.state === 0, 'les deux tables sont créées, une ligne de groupe');
 check(created.pages === before.pages, `les tables du widget n’ajoutent aucune page (${before.pages} → ${created.pages})`);
 
-// 2. Créer « 2029 » : la question ne revient pas ; Entrée dans le champ du nom valide.
+// 2. Créer « 2029 » : la question ne revient pas ; Entrée dans le nom valide.
 await frame.locator('#cp-new').click();
 await frame.locator('.cp-pick').first().waitFor();
 check(await pickBox('Cofinanceur_1').isDisabled(), 'une colonne déjà dans un groupe est grisée (une colonne, un groupe)');
@@ -194,6 +210,7 @@ await pickBox('2029_M10_Fonct').click();
 await page.keyboard.down('Shift');
 await pickBox('2029_M30_Pers').click();
 await page.keyboard.up('Shift');
+await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').fill('2029');
 await page.keyboard.press('Enter');
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
@@ -201,8 +218,34 @@ check(await frame.locator('#cp-ask:not([hidden])').count() === 0, 'la question d
 await page.waitForTimeout(500);
 await checkAlignment('départ (une colonne élargie à 173 px)', [['Cofinancement', 'cofinancement', 'Cofinanceur_P'], ['2029', '2029_M10_Fonct', '2029_M30_Pers']]);
 check(JSON.stringify(await headers()) === JSON.stringify(headersBefore), 'créer des groupes ne change pas la grille');
-check((await clipped()).length === 0, 'groupes créés : accolades et boutons tiennent dans le cadre');
+check((await clipped()).length === 0, 'groupes créés : accolades et boutons tiennent dans la ligne');
 await page.screenshot({ path: join(SHOTS, `collapse-3-groupes-${LANG}-${SCHEME}.png`) });
+
+// 2 bis. Redimensionner à la main, à la vraie souris (poignée de l'en-tête) : la règle suit sans rien toucher, en moins de 2 s (le widget surveille les largeurs).
+const dragWidth = async (label, dx) => {
+  const handle = page.locator('.gridview_data_header .column_name', { has: page.locator('.test-column-title-text', { hasText: new RegExp(`^${label}`) }) }).locator('.ui-resizable-handle');
+  const hb = await handle.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2 + dx / 2, hb.y + 5, { steps: 4 });
+  await page.mouse.move(hb.x + hb.width / 2 + dx, hb.y + 5, { steps: 4 });
+  await page.mouse.up();
+  const started = Date.now();
+  for (;;) {
+    await frame.evaluate(() => { document.querySelector('.cp-groups').scrollLeft = 0; });
+    const h = await headerBoxes();
+    const r = await rulerBoxes();
+    const group = r.find(x => x.label === 'Cofinancement');
+    const done = group && near(group.left, h['cofinancement'].left) && near(group.right, h['Cofinanceur_P'].right);
+    if (done || Date.now() - started > 4000) return { ms: Date.now() - started, done };
+  }
+};
+const widen = await dragWidth('Cofinanceur_1', 60);
+check(widen.done && widen.ms < 2000, `colonne élargie à la main (+60 px) : l’accolade suit en ${widen.ms} ms`);
+const narrow = await dragWidth('Cofinanceur_P', -30);
+check(narrow.done && narrow.ms < 2000, `colonne rétrécie à la main (−30 px) : l’accolade suit en ${narrow.ms} ms`);
+await checkAlignment('après redimensionnement à la main', [['Cofinancement', 'cofinancement', 'Cofinanceur_P'], ['2029', '2029_M10_Fonct', '2029_M30_Pers']]);
+await page.screenshot({ path: join(SHOTS, `collapse-3b-redimensionne-${LANG}-${SCHEME}.png`) });
 
 // 3. Replier « 2029 » : plus de question ; les colonnes partent de la vraie grille.
 await groupBtn('2029').click();
@@ -228,7 +271,7 @@ check(expanded.state === 0, 'déplié : CollapsePlus_State vide');
 await checkAlignment('déplié', [['2029', '2029_M10_Fonct', '2029_M30_Pers']]);
 
 // 5. Tout replier puis tout déplier, au clavier : deux « + » voisins ne se recouvrent pas.
-await frame.locator('.cp-all').focus();
+await frame.locator('#cp-all').focus();
 await page.keyboard.press('Enter');
 await waitOpen('2029', false);
 await waitOpen('Cofinancement', false);
@@ -238,7 +281,7 @@ check(!allClosed.some(h => /^(2029_|Cofinanceur_|cofinanceur_|cofinancement)/.te
 const plus = await frame.evaluate(() => [...document.querySelectorAll('.cp-closed .cp-group')].map(b => { const r = b.getBoundingClientRect(); return [b.querySelector('.cp-label').textContent, r.left, r.right]; }));
 check(plus.length === 2 && (plus[0][2] <= plus[1][1] || plus[1][2] <= plus[0][1]), `deux groupes repliés au même endroit : leurs « + » se suivent sans se recouvrir (${plus.map(p => p[0]).join(', ')})`);
 await page.screenshot({ path: join(SHOTS, `collapse-5-tout-replie-${LANG}-${SCHEME}.png`) });
-await frame.locator('.cp-all').focus();
+await frame.locator('#cp-all').focus();
 await page.keyboard.press('Enter');
 await waitOpen('2029', true);
 await waitOpen('Cofinancement', true);
@@ -274,10 +317,15 @@ check(JSON.stringify(await headers()) === JSON.stringify(headersBefore) && delet
 
 // 9. Échap pendant la création annule sans rien écrire.
 await frame.locator('#cp-new').click();
-await pickBox('Part Idex').click().catch(() => {});
+await pickBox('Part Idex').click();
 await page.keyboard.press('Escape');
 await frame.locator('#cp-new').waitFor();
-check((await meta()).groups.length === 1, 'Échap pendant « Nouveau groupe » : annulé, rien d’écrit');
+check(await frame.locator('.cp-pick').count() === 0 && (await meta()).groups.length === 1, 'Échap pendant « Nouveau groupe » : annulé, rien d’écrit');
+
+// 10. Beaucoup de lignes : la colonne des numéros de ligne ne bouge pas (mesuré aussi avec 21 500 lignes), la règle reste alignée.
+await frame.evaluate(async () => { const n = 1500; await grist.docApi.applyUserActions([['BulkAddRecord', 'Projets', Array(n).fill(null), { Nom: Array(n).fill('x') }]]); });
+await page.waitForTimeout(2500);
+await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofinanceur_P']]);
 
 check(errors.length === 0, `console du widget sans erreur${errors.length ? ' : ' + errors.join(' / ') : ''}`);
 await browser.close();

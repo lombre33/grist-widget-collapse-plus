@@ -26,7 +26,7 @@ html, body { margin: 0; height: 100%; min-height: 0; background: var(--bg); colo
 /* La règle se pose au bas du cadre, juste au-dessus des en-têtes de la vue table placée dessous ; x = 0 est le bord gauche de la grille. */
 body { display: flex; flex-direction: column; overflow: hidden; }
 .cp-groups { margin-top: auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.cp-tools { display: flex; justify-content: flex-end; gap: 8px; padding: 2px 8px 0; min-height: 24px; flex: none; }
+.cp-tools { position: absolute; right: 4px; top: 1px; z-index: 3; display: flex; gap: 8px; }
 .cp-tools:empty { display: none; }
 .cp-ruler { position: relative; height: 26px; }
 .cp-bracket { position: absolute; bottom: 0; height: 26px; }
@@ -53,14 +53,12 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .cp-pick { position: absolute; bottom: 2px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-solid); cursor: pointer; }
 .cp-pick:disabled { cursor: not-allowed; opacity: .45; }
 .cp-pick:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
-.cp-hint { flex: 1; align-self: center; color: var(--text-muted); }
-.cp-name { height: 22px; width: 180px; max-width: 40%; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cp-name { position: absolute; left: 4px; right: 4px; top: 0; height: 20px; min-width: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .cp-name:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
 .cp-btn:disabled { opacity: .55; cursor: not-allowed; }
-.cp-all { position: absolute; left: 0; bottom: 2px; justify-content: center; padding: 0; }
-.cp-group:hover:not(:disabled), .cp-all:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface); }
-.cp-group:focus-visible, .cp-all:focus-visible, .cp-btn:focus-visible, .cp-target select:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
-.cp-group:disabled, .cp-all:disabled { opacity: .55; cursor: not-allowed; }
+.cp-group:hover:not(:disabled), .cp-corner:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface); }
+.cp-group:focus-visible, .cp-corner:focus-visible, .cp-btn:focus-visible, .cp-target select:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.cp-group:disabled, .cp-corner:disabled { opacity: .55; cursor: not-allowed; }
 .cp-sign { display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--surface); font-weight: 700; line-height: 1; }
 .cp-group.is-closed .cp-sign { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); }
 .cp-group.is-closed .cp-label { color: var(--accent-ink); }
@@ -72,7 +70,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .cp-target select { height: 28px; max-width: 220px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .cp-message { padding: 6px 8px; }
 .cp-message p { margin: 2px 0; color: var(--text-muted); }
-.cp-status { margin: 4px 8px 0; color: var(--text-muted); }
+.cp-status { position: absolute; right: 6px; top: 2px; z-index: 3; margin: 0; padding: 0 6px; border-radius: 5px; background: var(--surface); color: var(--text-muted); }
 .cp-status:empty { display: none; }
 .cp-status[data-kind="error"] { color: var(--danger-ink); }
 .cp-scrim { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: 12px; background: var(--scrim); }
@@ -86,8 +84,17 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* Dans une barre basse (le cas normal : une section réduite au-dessus de la table), la question tient sur une ligne ; le détail reste dans l'info-bulle. */
 @media (max-height: 160px) {
   .cp-scrim { padding: 0 6px; }
-  .cp-dialog { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 8px; border-radius: 6px; }
+  .cp-dialog { display: flex; align-items: center; gap: 10px; width: 100%; padding: 2px 8px; border-radius: 6px; }
   .cp-dialog h2 { flex: 1; margin: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cp-dialog p { display: none; }
-  .cp-actions .cp-btn { height: 24px; }
+  .cp-actions .cp-btn { height: 20px; }
 }
+
+/* Les boutons du coin : carrés, dans les 52 px au-dessus des numéros de ligne. */
+.cp-corner { position: absolute; bottom: 2px; width: 22px; height: 20px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.cp-corner .cp-sign { width: auto; height: auto; border: 0; background: transparent; font-size: 14px; }
+#cp-new.cp-corner { border-style: dashed; }
+.cp-corner.is-primary:not(:disabled) { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
+.cp-corner:disabled { opacity: .55; cursor: not-allowed; }
+.cp-first { position: absolute; left: 2px; bottom: 2px; }
+.cp-bracket.is-draft { z-index: 2; }
