@@ -28,6 +28,17 @@ addEventListener('message', event => {
     else if (ask.how === 'spaced') { note.each = []; ask.urls.forEach((url, i) => setTimeout(() => { try { window.top.location.replace(url); note.each.push('ok'); } catch (error) { note.each.push(String(error).slice(0, 40)); } }, i * ask.gap)); }
     else if (ask.how === 'many') note.each = ask.urls.map(url => { try { window.top.location.replace(url); return 'ok'; } catch (error) { return String(error).slice(0, 40); } });
     else if (ask.how === 'read') note.read = String(window.top.location.href);
+    else if (ask.how === 'nest') document.body.append(Object.assign(document.createElement('iframe'), { src: ask.url, id: 'niche', style: 'display:block;border:0;width:3000px;height:300px' })); // Grist DANS le widget
+    else if (ask.how === 'powers') { // ce que le navigateur autorise à ce cadre
+      note.allowed = document.featurePolicy?.allowedFeatures().sort().join(' ');
+      note.tries = {};
+      const attempt = (name, work) => Promise.resolve().then(work).then(() => 'accepté', error => `${error.name} : ${String(error.message).slice(0, 70)}`).then(result => { note.tries[name] = result; });
+      attempt('capture de l\'onglet', () => navigator.mediaDevices.getDisplayMedia({ video: true }).then(stream => stream.getTracks().forEach(track => track.stop())));
+      attempt('plein écran', () => document.documentElement.requestFullscreen());
+      attempt('verrouillage du pointeur', () => document.body.requestPointerLock());
+      attempt('fenêtre flottante', () => window.documentPictureInPicture.requestWindow());
+      attempt('placement des fenêtres', () => window.getScreenDetails());
+    }
   } catch (error) { note.error = String(error).slice(0, 160); }
   sonde.log.push(note);
 });
