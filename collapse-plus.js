@@ -80,6 +80,7 @@ function layout(columns, groups) {
 // la place, la largeur et les options de chaque champ retiré sont gardées dans la ligne du groupe (`Hidden`) pour le remettre à l'identique.
 const FIELDS = '_grist_Views_section_field';
 const GROUPS = 'CollapsePlus_Groups';
+const OLD_STATE = 'CollapsePlus_State'; // la 2e table des versions d'avant le 15/12/2026
 const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text']];
 
 const apply = actions => grist.docApi.applyUserActions(actions);
@@ -87,6 +88,27 @@ const fetchTable = name => grist.docApi.fetchTable(name);
 const parseList = json => { try { return JSON.parse(json) || []; } catch { return []; } };
 // Une table de Grist arrive en colonnes ({ id: [...], Nom: [...] }) : on la lit en lignes.
 const rows = table => table.id.map((id, i) => Object.fromEntries(Object.entries(table).map(([name, values]) => [name, values[i]])));
+
+// Un document touché par une version d'avant le 15/12/2026 a deux tables : il manque la colonne `Hidden` aux groupes, et les colonnes repliées sont
+// notées dans CollapsePlus_State. Une seule fois, à l'ouverture : la colonne est ajoutée et chaque état passe dans la ligne de son groupe
+// (la table d'état reste là, vidée, et peut être supprimée à la main).
+async function migrate() {
+  const tableIds = await grist.docApi.listTables();
+  if (!tableIds.includes(GROUPS)) return;
+  const groups = await fetchTable(GROUPS);
+  const state = tableIds.includes(OLD_STATE) ? rows(await fetchTable(OLD_STATE)) : [];
+  const actions = 'Hidden' in groups ? [] : [['AddColumn', GROUPS, 'Hidden', { type: 'Text' }]];
+  const moved = [];
+  for (const group of rows(groups)) {
+    const own = state.filter(row => row.Section === group.Section && parseList(group.Cols).includes(row.Col));
+    if (!own.length) continue;
+    const saved = own.map(row => ({ col: row.Col, pos: row.Pos, width: row.Width, options: row.Options }));
+    actions.push(['UpdateRecord', GROUPS, group.id, { Hidden: JSON.stringify(saved) }]);
+    moved.push(...own.map(row => row.id));
+  }
+  if (moved.length) actions.push(['BulkRemoveRecord', OLD_STATE, moved]);
+  if (actions.length) await apply(actions);
+}
 
 // Le document vu du widget : la vue table voisine, ses colonnes (visibles ou repliées) et les groupes de cette vue.
 async function load() {
@@ -326,7 +348,15 @@ const tick = async full => {
 
 grist.ready({ requiredAccess: 'full' });
 // Sans accès complet, certains appels de l'API ne répondent jamais : on n'attend pas plus de 5 secondes.
-Promise.race([refresh(), new Promise((_, reject) => setTimeout(reject, 5000))]).then(() => {
+const start = async () => {
+  try {
+    if (!readonly) await migrate();
+  } catch (error) {
+    notice.textContent = text('failed', { error: error.message });
+  }
+  await refresh();
+};
+Promise.race([start(), new Promise((_, reject) => setTimeout(reject, 5000))]).then(() => {
   document.body.dataset.cp = 'ready';
   setInterval(() => tick(false), 700); // un redimensionnement à la main s'écrit au relâché de la souris
   setInterval(() => tick(true), 4000);
