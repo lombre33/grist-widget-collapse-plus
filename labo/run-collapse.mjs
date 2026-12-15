@@ -437,6 +437,13 @@ await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofina
   await frame.evaluate(n => grist.docApi.applyUserActions(Array.from({ length: n }, (_, i) => ['AddVisibleColumn', 'Projets', `Mois_${String(i + 1).padStart(2, '0')}`, { type: 'Numeric' }])), extra);
   await page.waitForTimeout(5500); // la relecture du widget (4 s) voit les nouvelles colonnes
   const wideBefore = await headers();
+  {
+    // La règle défile jusqu'au même bout que la grille (la case « + » qui la termine compte, et la barre verticale d'un tableau long) : la dernière colonne est atteignable.
+    // Un peu de blanc en trop (au plus la barre verticale du navigateur) ne gêne pas ; trop court, si.
+    const gridMax = await page.evaluate(() => { const s = document.querySelector('.gridview_data_scroll'); return s.scrollWidth - s.clientWidth; });
+    const rulerMax = await frame.evaluate(() => { const s = document.querySelector('.cp-groups'); return s.scrollWidth - s.clientWidth; });
+    check(gridMax > 1000 && rulerMax >= gridMax - 2 && rulerMax <= gridMax + 17, `la règle défile au moins aussi loin que la grille : ${rulerMax} px contre ${gridMax} px`);
+  }
   await frame.locator('#cp-new').click();
   await frame.locator('.cp-pick').first().waitFor();
   const chips = await frame.locator('.cp-chip .cp-label').allInnerTexts();
