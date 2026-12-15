@@ -1,6 +1,7 @@
-// Collapse+ : une barre de boutons, un par groupe de colonnes, qui replie ou déplie le groupe dans la vue table voisine.
-import { autoGroups, configGroups, groupState } from './groups.js';
-import { readDocument, sectionColumns, createStateTable, collapse, expand } from './store.js';
+// Collapse+ : une règle posée juste au-dessus de la vue table ; chaque groupe de colonnes y est une accolade avec son « − » (replier) ou son « + » (déplier).
+// Les groupes sont ceux que la personne crée ici même : « Nouveau groupe », cocher les colonnes, les nommer.
+import { definedGroups, groupState, rulerLayout, ROW_NUMBERS_WIDTH } from './groups.js';
+import { readDocument, sectionColumns, createTables, addGroup, removeGroup, collapse, expand } from './store.js';
 import { t, lang, readonly } from './i18n.js';
 
 const $ = selector => document.querySelector(selector);
@@ -9,6 +10,9 @@ let doc = null;
 let targetId = null;
 let busy = false;
 let selectedTableId = null;
+// Le groupe en cours de création : colonnes cochées (colRef), nom saisi, dernière colonne cochée (pour Maj + clic).
+let draft = null;
+let focusCol = null;
 
 document.documentElement.lang = lang;
 
@@ -35,54 +39,138 @@ function showMessage(...lines) {
   $('#cp-tools').replaceChildren();
 }
 
-function groupsOf(columns) {
-  return doc.rules.length ? configGroups(columns, doc.rules) : autoGroups(columns);
-}
-
 function chooseTarget() {
   if (doc.targets.some(s => s.id === targetId)) return;
   const tableRef = [...doc.tables.values()].find(table => table.tableId === selectedTableId)?.id;
   targetId = (doc.targets.find(s => s.tableRef === tableRef) || doc.targets[0])?.id ?? null;
 }
 
+const groupsOf = columns => definedGroups(columns, doc.groupRows.filter(row => row.section === targetId));
+
+function renderTools(groups) {
+  const tools = [];
+  if (doc.targets.length > 1 && !draft) {
+    tools.push(el('label', { class: 'cp-target' }, el('span', {}, t('target')),
+      el('select', { onchange: event => { targetId = Number(event.target.value); render(); } },
+        ...doc.targets.map(s => el('option', { value: s.id, selected: s.id === targetId }, s.label)))));
+  }
+  if (draft) {
+    const canCreate = draft.picked.size >= 2 && draft.name.trim() && !busy;
+    const input = el('input', {
+      type: 'text', class: 'cp-name', 'data-fk': 'name', placeholder: t('groupName'), 'aria-label': t('groupName'), maxlength: '60', value: draft.name,
+      oninput: event => { draft.name = event.target.value; $('#cp-create').disabled = !(draft.picked.size >= 2 && draft.name.trim()); },
+      onkeydown: event => { if (event.key === 'Enter') { event.preventDefault(); createGroup(); } },
+    });
+    tools.push(el('span', { class: 'cp-hint' }, t('pickHint')), input,
+      el('button', { type: 'button', id: 'cp-create', class: 'cp-btn cp-primary', disabled: !canCreate, onclick: createGroup }, t('create')),
+      el('button', { type: 'button', id: 'cp-cancel', class: 'cp-btn', onclick: () => { draft = null; render(); } }, t('cancel')));
+  } else {
+    if (!groups.length) tools.push(el('span', { class: 'cp-hint' }, t('noGroups')));
+    tools.push(el('button', { type: 'button', id: 'cp-new', class: 'cp-btn', disabled: readonly || busy, title: readonly ? t('readonly') : false, onclick: startDraft }, '+ ' + t('newGroup')));
+  }
+  $('#cp-tools').replaceChildren(...tools);
+}
+
+function startDraft() {
+  draft = { picked: new Set(), name: '', last: null };
+  render();
+}
+
+// La case d'une colonne : coche ou décoche ; Maj + clic coche la plage entre la dernière case cochée et celle-ci.
+function pick(cells, colRef, shift) {
+  const owned = new Set(groupsOf(cells.map(c => c.column)).flatMap(g => g.columns.map(c => c.colRef)));
+  const free = cells.filter(c => !owned.has(c.column.colRef));
+  if (shift && draft.last != null) {
+    const a = free.findIndex(c => c.column.colRef === draft.last);
+    const b = free.findIndex(c => c.column.colRef === colRef);
+    if (a >= 0 && b >= 0) for (const c of free.slice(Math.min(a, b), Math.max(a, b) + 1)) draft.picked.add(c.column.colRef);
+  } else if (draft.picked.has(colRef)) draft.picked.delete(colRef);
+  else draft.picked.add(colRef);
+  draft.last = colRef;
+  focusCol = colRef;
+  render();
+}
+
+// La règle : chaque groupe ouvert est une accolade qui couvre ses colonnes (largeurs réelles des champs) ; chaque groupe replié, un « + » à la jonction
+// où ses colonnes étaient (côte à côte s'il y en a plusieurs au même endroit). Le coin, au-dessus des numéros de ligne, replie ou déplie tout.
 function render() {
   chooseTarget();
   if (targetId == null) return showMessage(t('noTarget'));
   const columns = sectionColumns(doc, targetId);
   const groups = groupsOf(columns);
+  renderTools(groups);
+  const layout = rulerLayout(columns, groups);
   const disabled = readonly || busy;
-  const tools = [];
-  if (doc.targets.length > 1) {
-    tools.push(el('label', { class: 'cp-target' }, el('span', {}, t('target')),
-      el('select', { onchange: event => { targetId = Number(event.target.value); render(); } },
-        ...doc.targets.map(s => el('option', { value: s.id, selected: s.id === targetId }, s.label)))));
+  const ruler = el('div', { class: 'cp-ruler' });
+  // La règle garde son défilement d'une relecture à l'autre (la personne la cale sur la grille à la main : le widget ne voit pas le défilement de la grille).
+  const scrolled = $('#cp-groups').scrollLeft;
+  const place = () => { $('#cp-groups').scrollLeft = scrolled; };
+  ruler.style.width = `${Math.max(layout.total, 120)}px`;
+  if (draft) {
+    const owner = new Map(groups.flatMap(g => g.columns.map(c => [c.colRef, g.label])));
+    for (const { column, left, width } of layout.cells) {
+      const taken = owner.get(column.colRef);
+      const box = el('input', {
+        type: 'checkbox', class: 'cp-pick', 'data-col': String(column.colRef), 'data-label': column.label, checked: draft.picked.has(column.colRef), disabled: Boolean(taken),
+        'aria-label': taken ? t('taken', { label: column.label, group: taken }) : t('pick', { label: column.label }), title: taken ? t('taken', { label: column.label, group: taken }) : column.label,
+        onclick: event => pick(layout.cells, column.colRef, event.shiftKey),
+      });
+      box.style.left = `${left + width / 2 - 8}px`;
+      ruler.append(box);
+    }
+    $('#cp-groups').replaceChildren(ruler);
+    place();
+    if (focusCol != null) $(`.cp-pick[data-col="${focusCol}"]`)?.focus({ preventScroll: true });
+    return;
   }
   if (groups.length > 1) {
     const anyOpen = groups.some(g => groupState(g) !== 'closed');
-    tools.push(el('button', { type: 'button', class: 'cp-all', disabled, title: readonly ? t('readonly') : false, onclick: () => run(anyOpen ? 'collapse' : 'expand', groups) },
-      anyOpen ? t('collapseAll') : t('expandAll')));
+    const all = el('button', {
+      type: 'button', class: 'cp-all', disabled, 'aria-label': anyOpen ? t('collapseAll') : t('expandAll'),
+      title: readonly ? t('readonly') : (anyOpen ? t('collapseAll') : t('expandAll')),
+      onclick: () => run(anyOpen ? 'collapse' : 'expand', groups),
+    }, el('span', { class: 'cp-sign', 'aria-hidden': 'true' }, anyOpen ? '−' : '+'));
+    all.style.width = `${ROW_NUMBERS_WIDTH - 1}px`;
+    ruler.append(all);
   }
-  $('#cp-tools').replaceChildren(...tools);
-  if (!groups.length) return showMessage(t('noGroups'));
-  $('#cp-groups').replaceChildren(...groups.map(group => {
+  const junctions = new Map();
+  for (const { group, left, width } of layout.groups) {
     const state = groupState(group);
     const closed = state === 'closed';
     const label = closed ? t('expand', { label: group.label }) : t('collapse', { label: group.label });
-    return el('button', {
-      type: 'button', class: `cp-group is-${state}`, 'data-group': group.key, 'aria-expanded': String(!closed), disabled,
+    const button = el('button', {
+      type: 'button', class: `cp-group is-${state}`, 'data-group': group.key, 'aria-expanded': String(!closed), 'aria-label': label, disabled,
       title: readonly ? t('readonly') : `${label} · ${t('columns', { n: group.columns.length })}`,
       onclick: () => run(closed ? 'expand' : 'collapse', [group]),
-    }, el('span', { class: 'cp-sign', 'aria-hidden': 'true' }, closed ? '+' : '−'), el('span', { class: 'cp-label' }, group.label), el('span', { class: 'cp-count' }, String(group.columns.length)));
-  }));
+    }, el('span', { class: 'cp-sign', 'aria-hidden': 'true' }, closed ? '+' : '−'), el('span', { class: 'cp-label' }, group.label));
+    const del = el('button', { type: 'button', class: 'cp-del', 'data-del': group.key, disabled, 'aria-label': t('remove', { label: group.label }), title: t('remove', { label: group.label }), onclick: () => dropGroup(group) }, '×');
+    if (closed) {
+      if (!junctions.has(left)) junctions.set(left, []);
+      junctions.get(left).push(el('span', { class: 'cp-closed', 'data-group': group.key }, button, del));
+      continue;
+    }
+    const bracket = el('div', { class: `cp-bracket is-${state}`, 'data-group': group.key }, button, del);
+    bracket.style.left = `${left}px`;
+    bracket.style.width = `${width}px`;
+    ruler.append(bracket);
+  }
+  for (const [left, items] of junctions) {
+    const junction = el('div', { class: 'cp-junction' }, ...items);
+    junction.style.left = `${left}px`;
+    ruler.append(junction);
+  }
+  $('#cp-groups').replaceChildren(ruler);
+  place();
 }
 
-// La question de la table d'état : « Créer la table » a le focus ; « Ne pas créer » et Échap refusent. Le refus n'est pas retenu.
-function askCreateTable() {
+// La question des tables : « Créer les tables » a le focus ; « Ne pas créer » et Échap refusent. Le refus n'est pas retenu.
+function askCreateTables() {
   return new Promise(resolve => {
     const dialog = $('#cp-ask');
     const finish = answer => { dialog.hidden = true; dialog.removeEventListener('keydown', onKey); resolve(answer); };
-    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); finish(false); } };
+    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false); } };
     $('#cp-ask-title').textContent = t('askTitle');
+    $('#cp-ask-title').title = t('askBody');
     $('#cp-ask-body').textContent = t('askBody');
     $('#cp-ask-yes').textContent = t('askYes');
     $('#cp-ask-no').textContent = t('askNo');
@@ -94,20 +182,13 @@ function askCreateTable() {
   });
 }
 
-async function run(action, groups) {
+// Une écriture à la fois : le widget est « occupé » pendant qu'elle part, puis relit le document.
+async function guarded(work) {
   if (busy || readonly) return;
   busy = true;
   render();
   try {
-    if (action === 'collapse' && !doc.hasState) {
-      if (!(await askCreateTable())) return;
-      await createStateTable();
-      doc = await readDocument();
-    }
-    // Les colonnes des groupes demandés, relues juste avant d'écrire, en un seul lot (« Tout déplier » remet tout d'un coup, dans l'ordre).
-    const keys = new Set(groups.map(g => g.key));
-    const columns = groupsOf(sectionColumns(doc, targetId)).filter(g => keys.has(g.key)).flatMap(g => g.columns);
-    await (action === 'collapse' ? collapse(doc, targetId, columns) : expand(targetId, columns));
+    await work();
     setStatus('');
   } catch (error) {
     setStatus(t('failed', { error: error?.message || String(error) }), 'error');
@@ -119,8 +200,48 @@ async function run(action, groups) {
   }
 }
 
+// Les tables du widget manquent : une seule question, et un refus n'écrit rien.
+async function ensureTables() {
+  if (doc.hasState && doc.hasConfig) return true;
+  if (!(await askCreateTables())) return false;
+  await createTables(doc);
+  doc = await readDocument();
+  return true;
+}
+
+const run = (action, groups) => guarded(async () => {
+  if (action === 'collapse' && !(await ensureTables())) return;
+  // Les colonnes des groupes demandés, relues juste avant d'écrire, en un seul lot (« Tout déplier » remet tout d'un coup, dans l'ordre).
+  const keys = new Set(groups.map(g => g.key));
+  const columns = groupsOf(sectionColumns(doc, targetId)).filter(g => keys.has(g.key)).flatMap(g => g.columns);
+  await (action === 'collapse' ? collapse(doc, targetId, columns) : expand(targetId, columns));
+});
+
+const createGroup = () => {
+  if (!draft || draft.picked.size < 2 || !draft.name.trim()) return;
+  const { name, picked } = draft;
+  const sectionId = targetId;
+  const order = sectionColumns(doc, sectionId).filter(c => picked.has(c.colRef)).map(c => c.colRef);
+  return guarded(async () => {
+    if (!(await ensureTables())) return;
+    await addGroup(sectionId, name.trim(), order);
+    draft = null;
+    focusCol = null;
+  });
+};
+
+// Supprimer un groupe replié le déplie d'abord : jamais une colonne perdue sans retour.
+const dropGroup = group => guarded(async () => {
+  const fresh = groupsOf(sectionColumns(doc, targetId)).find(g => g.key === group.key);
+  if (fresh && groupState(fresh) !== 'open') {
+    await expand(targetId, fresh.columns);
+    doc = await readDocument();
+  }
+  await removeGroup(group.id);
+});
+
 async function refresh() {
-  if (busy || document.hidden) return;
+  if (busy || draft || document.hidden) return;
   try {
     doc = await readDocument();
     render();
@@ -129,6 +250,10 @@ async function refresh() {
 
 // Sans accès, certains appels de l'API ne répondent jamais : on n'attend pas plus de quelques secondes.
 const withTimeout = (promise, ms = 5000) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && draft && $('#cp-ask').hidden) { draft = null; render(); }
+});
 
 async function start() {
   setStatus(t('connecting'));

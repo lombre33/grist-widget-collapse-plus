@@ -3,6 +3,11 @@
 // leur place, leur largeur et leurs options de champ sont notées dans `CollapsePlus_State` pour les remettre à l'identique.
 export const STATE_TABLE = 'CollapsePlus_State';
 export const CONFIG_TABLE = 'CollapsePlus_Groups';
+const GROUP_COLUMNS = [
+  { id: 'Section', type: 'Int' },
+  { id: 'Label', type: 'Text' },
+  { id: 'Cols', type: 'Text' },
+];
 const STATE_COLUMNS = [
   { id: 'Section', type: 'Int' },
   { id: 'Col', type: 'Int' },
@@ -15,6 +20,10 @@ const rows = table => (table.id || []).map((id, i) => Object.fromEntries(Object.
 
 function parseJson(text) {
   try { return JSON.parse(text || '{}') || {}; } catch (e) { return {}; }
+}
+
+function parseList(text) {
+  try { const list = JSON.parse(text || '[]'); return Array.isArray(list) ? list.filter(Number.isInteger) : []; } catch (e) { return []; }
 }
 
 // L'adresse d'un widget sans requête ni « index.html », pour reconnaître nos propres sections.
@@ -63,7 +72,8 @@ export async function readDocument() {
     columns: new Map(rows(columnsT).map(r => [r.id, r])),
     tables,
     state: stateT ? rows(stateT) : [],
-    rules: configT ? rows(configT).map(r => ({ label: r.Label, prefix: r.Prefix })) : [],
+    hasConfig,
+    groupRows: configT ? rows(configT).map(r => ({ id: r.id, section: r.Section, label: r.Label, cols: parseList(r.Cols) })) : [],
   };
 }
 
@@ -71,7 +81,7 @@ export async function readDocument() {
 export function sectionColumns(doc, sectionId) {
   const byCol = new Map();
   for (const field of doc.fields.filter(f => f.parentId === sectionId)) {
-    byCol.set(field.colRef, { colRef: field.colRef, pos: field.parentPos, visible: true, fieldId: field.id });
+    byCol.set(field.colRef, { colRef: field.colRef, pos: field.parentPos, visible: true, fieldId: field.id, width: field.width });
   }
   for (const row of doc.state.filter(r => r.Section === sectionId)) {
     // Une ligne d'état dont la colonne est revenue (Grist, « Afficher la colonne ») ne compte plus : la colonne est visible.
@@ -85,22 +95,32 @@ export function sectionColumns(doc, sectionId) {
     .sort((a, b) => a.pos - b.pos);
 }
 
-// Crée la table d'état, sans page (table de données seulement), et rend son identifiant réel.
-export async function createStateTable() {
-  const result = await grist.docApi.applyUserActions([['AddRawTable', STATE_TABLE]]);
-  const created = result?.retValues?.[0];
-  const tableId = created?.table_id || STATE_TABLE;
+// Crée les tables du widget qui manquent (données seulement, sans page) et rend leurs identifiants réels.
+async function createTable(name, columns) {
+  const result = await grist.docApi.applyUserActions([['AddRawTable', name]]);
+  const tableId = result?.retValues?.[0]?.table_id || name;
   const existing = Object.keys(await grist.docApi.fetchTable(tableId));
-  const missing = STATE_COLUMNS.filter(c => !existing.includes(c.id));
+  const missing = columns.filter(c => !existing.includes(c.id));
   // AddRawTable pose trois colonnes vides A, B, C (mesuré) : elles ne servent pas, on les retire dans le même lot.
   const extra = ['A', 'B', 'C'].filter(id => existing.includes(id));
-  if (missing.length || extra.length) {
-    await grist.docApi.applyUserActions([
-      ...missing.map(c => ['AddColumn', tableId, c.id, { type: c.type, isFormula: false }]),
-      ...extra.map(id => ['RemoveColumn', tableId, id]),
-    ]);
-  }
+  await grist.docApi.applyUserActions([
+    ...missing.map(c => ['AddColumn', tableId, c.id, { type: c.type, isFormula: false }]),
+    ...extra.map(id => ['RemoveColumn', tableId, id]),
+  ]);
   return tableId;
+}
+
+export async function createTables(doc) {
+  if (!doc.hasState) await createTable(STATE_TABLE, STATE_COLUMNS);
+  if (!doc.hasConfig) await createTable(CONFIG_TABLE, GROUP_COLUMNS);
+}
+
+export function addGroup(sectionId, label, colRefs) {
+  return grist.docApi.applyUserActions([['AddRecord', CONFIG_TABLE, null, { Section: sectionId, Label: label, Cols: JSON.stringify(colRefs) }]]);
+}
+
+export function removeGroup(groupId) {
+  return grist.docApi.applyUserActions([['RemoveRecord', CONFIG_TABLE, groupId]]);
 }
 
 // Replie : une ligne d'état par champ, puis les champs retirés, dans un seul lot (tout ou rien).

@@ -5,16 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Collapse+</title>
-  <link rel="stylesheet" href="css/style.css?v=1">
+  <link rel="stylesheet" href="css/style.css?v=3">
   <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-  <script type="module" src="js/main.js?v=1"></script>
+  <script type="module" src="js/main.js?v=3"></script>
 </head>
 <body>
-  <header class="cp-bar">
-    <div id="cp-groups" class="cp-groups" role="toolbar"></div>
-    <div id="cp-tools" class="cp-tools"></div>
-  </header>
+  <div id="cp-tools" class="cp-tools"></div>
   <p id="cp-status" class="cp-status" aria-live="polite"></p>
+  <div id="cp-groups" class="cp-groups" role="toolbar"></div>
   <div id="cp-ask" class="cp-scrim" hidden>
     <div class="cp-dialog" role="dialog" aria-modal="true" aria-labelledby="cp-ask-title">
       <h2 id="cp-ask-title"></h2>

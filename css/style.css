@@ -22,27 +22,57 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 var(--font-ui); }
-.cp-bar { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; }
-.cp-groups { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
-.cp-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.cp-group, .cp-all, .cp-btn {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+html, body { margin: 0; height: 100%; min-height: 0; background: var(--bg); color: var(--text); font: 13px/1.35 var(--font-ui); }
+/* La règle se pose au bas du cadre, juste au-dessus des en-têtes de la vue table placée dessous ; x = 0 est le bord gauche de la grille. */
+body { display: flex; flex-direction: column; overflow: hidden; }
+.cp-groups { margin-top: auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.cp-tools { display: flex; justify-content: flex-end; gap: 8px; padding: 2px 8px 0; min-height: 24px; flex: none; }
+.cp-tools:empty { display: none; }
+.cp-ruler { position: relative; height: 26px; }
+.cp-bracket { position: absolute; bottom: 0; height: 26px; }
+/* L'accolade : un trait au-dessus des colonnes du groupe, avec deux petits retours vers la grille. */
+.cp-bracket:not(.is-closed)::after {
+  content: ''; position: absolute; left: 1px; right: 1px; bottom: 0; height: 6px;
+  border: 2px solid var(--border-strong); border-bottom: 0; border-radius: 3px 3px 0 0;
 }
-.cp-group:hover:not(:disabled), .cp-all:hover:not(:disabled), .cp-btn:hover { border-color: var(--accent-solid); }
+.cp-group, .cp-all, .cp-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px 0 3px; border-radius: 5px;
+  border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; cursor: pointer; white-space: nowrap;
+}
+.cp-group { position: absolute; left: 0; top: 0; max-width: 100%; }
+.cp-group { max-width: calc(100% - 18px); }
+/* Les groupes repliés d'une même jonction se suivent, le premier « + » pile sur la jonction (11 px = le centre du carré). */
+.cp-junction { position: absolute; bottom: 0; height: 26px; display: flex; align-items: flex-start; gap: 4px; transform: translateX(-11px); }
+.cp-closed { display: inline-flex; align-items: center; }
+.cp-junction .cp-group { position: static; max-width: none; }
+.cp-del { position: absolute; right: 2px; top: 0; width: 18px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; opacity: 0; }
+.cp-closed .cp-del { position: static; }
+.cp-bracket:hover .cp-del, .cp-closed:hover .cp-del, .cp-del:focus-visible { opacity: 1; }
+.cp-del:hover:not(:disabled) { background: var(--surface); color: var(--danger-ink); }
+.cp-del:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.cp-pick { position: absolute; bottom: 2px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-solid); cursor: pointer; }
+.cp-pick:disabled { cursor: not-allowed; opacity: .45; }
+.cp-pick:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.cp-hint { flex: 1; align-self: center; color: var(--text-muted); }
+.cp-name { height: 22px; width: 180px; max-width: 40%; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cp-name:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.cp-btn:disabled { opacity: .55; cursor: not-allowed; }
+.cp-all { position: absolute; left: 0; bottom: 2px; justify-content: center; padding: 0; }
+.cp-group:hover:not(:disabled), .cp-all:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface); }
 .cp-group:focus-visible, .cp-all:focus-visible, .cp-btn:focus-visible, .cp-target select:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
 .cp-group:disabled, .cp-all:disabled { opacity: .55; cursor: not-allowed; }
-.cp-group.is-closed { background: var(--accent-soft); border-color: var(--accent-soft-border); color: var(--accent-ink); }
-.cp-group.is-mixed { border-style: dashed; }
-.cp-sign { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 3px; font-weight: 700; line-height: 1; }
-.cp-label { font-weight: 600; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.cp-count { color: var(--text-muted); font-size: 12px; }
-.cp-group.is-closed .cp-count { color: var(--accent-ink); }
+.cp-sign { display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--surface); font-weight: 700; line-height: 1; }
+.cp-group.is-closed .cp-sign { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); }
+.cp-group.is-closed .cp-label { color: var(--accent-ink); }
+.cp-group.is-mixed .cp-sign { border-style: dashed; }
+.cp-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.cp-btn { height: 22px; padding: 0 10px; border-radius: var(--radius-sm); border-color: var(--border-strong); background: var(--surface); }
+.cp-btn:hover { border-color: var(--accent-solid); }
 .cp-target { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .cp-target select { height: 28px; max-width: 220px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cp-message { padding: 6px 8px; }
 .cp-message p { margin: 2px 0; color: var(--text-muted); }
-.cp-status { margin: 0 8px 6px; min-height: 0; color: var(--text-muted); }
+.cp-status { margin: 4px 8px 0; color: var(--text-muted); }
 .cp-status:empty { display: none; }
 .cp-status[data-kind="error"] { color: var(--danger-ink); }
 .cp-scrim { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: 12px; background: var(--scrim); }
@@ -53,3 +83,11 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.
 .cp-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .cp-primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
 .cp-primary:hover { background: var(--accent-solid-hover); }
+/* Dans une barre basse (le cas normal : une section réduite au-dessus de la table), la question tient sur une ligne ; le détail reste dans l'info-bulle. */
+@media (max-height: 160px) {
+  .cp-scrim { padding: 0 6px; }
+  .cp-dialog { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 8px; border-radius: 6px; }
+  .cp-dialog h2 { flex: 1; margin: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cp-dialog p { display: none; }
+  .cp-actions .cp-btn { height: 24px; }
+}
