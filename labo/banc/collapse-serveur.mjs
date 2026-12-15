@@ -89,6 +89,17 @@ await wait(1500);
 await go('Proche');
 await aligned('Proche', 'Mois_08', 'curseur resté sur la dernière colonne, grille ramenée au début à la main');
 
+// 3 ter. Tout au bout : la règle se cale sur le dernier cran de colonne que la grille peut mettre au bord gauche (à moins d'une colonne de sa butée).
+await page.mouse.move(box.x + 500, box.y + box.h / 2);
+for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 800); await wait(30); }
+await wait(1800);
+s = await state(page);
+const r3t = await ruler();
+check(s.max - s.left < 100 && Math.abs(r3t - s.left) <= 1, `molette jusqu'au bout : la grille s'arrête au dernier cran de colonne (${s.left} sur ${s.max}) et la règle au même endroit (${r3t})`);
+await aligned('Fin', 'Mois_50', 'en bout de grille');
+await page.mouse.wheel(0, -9000);
+await wait(1800);
+
 // 4. La hauteur : la personne est descendue et a cliqué une cellule du bas. Le saut garde sa ligne, donc la hauteur de la grille.
 await page.evaluate(pane => { document.querySelector(pane).scrollTop = 400; }, PANE);
 await wait(400);

@@ -146,7 +146,7 @@ async function load() {
   const hidden = groups.flatMap(group => group.hidden).filter(h => !shown.some(field => field.colRef === h.col))
     .map(h => ({ colRef: h.col, pos: h.pos, hidden: true }));
   return { section, hasTable, groups, columns: [...shown, ...hidden], fieldsJson: JSON.stringify(fields),
-    view: grid?.parentId, own: own?.id, linked: Boolean(section) && own?.linkSrcSectionRef === section, docUrl: saved.map(row => row.Doc).find(Boolean),
+    view: grid?.parentId, own: own?.id, linked: own?.tableRef !== grid?.tableRef || own?.linkSrcSectionRef === section, docUrl: saved.map(row => row.Doc).find(Boolean),
     firstPage: rows(pages).sort((a, b) => a.pagePos - b.pagePos)[0]?.viewRef === grid?.parentId }; // la page que Grist ouvre sans « /p/ » dans l'adresse
 }
 
@@ -511,6 +511,7 @@ const start = async () => {
   }
   await refresh();
   // Le saut a besoin de la ligne du curseur de la grille : le widget se lie à elle, une fois (comme « sélectionner par » dans le panneau de droite).
+  // Seulement s'il montre la même table qu'elle (`linked` est vrai sinon) : Grist ne lie pas ainsi deux tables différentes.
   if (!readonly && doc.own && doc.section && !doc.linked) await apply([['UpdateRecord', '_grist_Views_section', doc.own, { linkSrcSectionRef: doc.section, linkSrcColRef: 0, linkTargetColRef: 0 }]]).catch(() => {});
 };
 Promise.race([start(), new Promise((_, reject) => setTimeout(reject, 5000))]).then(() => {
