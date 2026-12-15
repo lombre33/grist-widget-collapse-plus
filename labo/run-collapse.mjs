@@ -36,13 +36,12 @@ const clipped = () => frame.evaluate(() => [...document.querySelectorAll('button
 
 // Rien ne recouvre un nom : les boutons de groupe et de la marge ne se chevauchent pas, restent dans le cadre, et un nom d'accolade est au-dessus de son filet.
 const overlaps = () => frame.evaluate(() => {
-  const boxes = [...document.querySelectorAll('.cp-group, .cp-tool, .cp-name, .cp-pick:not(:disabled)')].filter(e => !e.closest('[hidden]')).map(e => [e.className.split(' ')[0] + ' ' + (e.textContent.trim() || e.id || e.dataset.label || ''), e.getBoundingClientRect(), e]);
+  const boxes = [...document.querySelectorAll('.cp-group, .cp-tool, .cp-name, .cp-summary, .cp-chip')].filter(e => !e.closest('[hidden]')).map(e => [e.className.split(' ')[0] + ' ' + (e.textContent.trim() || e.id || e.querySelector?.('.cp-pick')?.dataset.label || ''), e.getBoundingClientRect(), e]);
   const clash = [];
-  for (const [i, [nameA, a, ea]] of boxes.entries()) for (const [nameB, b] of boxes.slice(i + 1)) {
-    if (ea.classList.contains('cp-pick')) continue; // les cases se touchent à 2 px près, sans se chevaucher : mesuré à part
+  for (const [i, [nameA, a]] of boxes.entries()) for (const [nameB, b] of boxes.slice(i + 1)) {
     if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) clash.push(`${nameA} / ${nameB}`);
   }
-  const above = [...document.querySelectorAll('.cp-bracket:not(.is-draft)')].filter(b => b.querySelector('.cp-group').getBoundingClientRect().bottom > b.getBoundingClientRect().bottom - parseFloat(getComputedStyle(b).paddingBottom) + 0.5)
+  const above = [...document.querySelectorAll('.cp-bracket')].filter(b => b.querySelector('.cp-group').getBoundingClientRect().bottom > b.getBoundingClientRect().bottom - parseFloat(getComputedStyle(b).paddingBottom) + 0.5)
     .map(b => `${b.querySelector('.cp-label').textContent} sur son filet`);
   const outside = boxes.filter(([, r]) => r.top < -0.5 || r.bottom > window.innerHeight + 0.5).map(([name]) => `${name} hors du cadre`);
   return [...clash, ...above, ...outside];
@@ -67,6 +66,7 @@ const waitOpen = (label, open) => frame.waitForFunction(([l, o]) => [...document
   && document.querySelector('.cp-group:disabled') === null, [label, open], { timeout: 15000 });
 // Les en-têtes de la grille, après un court temps de repos, comparés à ceux d'avant tout repli.
 const settled = async () => { await page.waitForTimeout(800); return headers(); };
+const settledHeaders = settled;
 const sameAsBefore = (now, what) => {
   const same = JSON.stringify(now) === JSON.stringify(headersBefore);
   check(same, `${what}${same ? '' : ' : ' + now.join(', ')}`);
@@ -160,18 +160,18 @@ await page.screenshot({ path: join(SHOTS, `collapse-0-depart-${LANG}-${SCHEME}.p
 const pickBox = label => frame.locator(`.cp-pick[data-label="${label}"]`);
 await frame.locator('#cp-new').click();
 await frame.locator('.cp-pick').first().waitFor();
-const h0 = await headerBoxes();
-const o0 = (await (await frame.frameElement()).boundingBox()).x;
-const boxes = await frame.evaluate(() => [...document.querySelectorAll('.cp-pick')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.label, r.left + r.width / 2]; }));
-check(boxes.length === 13 && boxes.every(([label, x]) => h0[label] && x + o0 > h0[label].left && x + o0 < h0[label].right), `une case au milieu de chaque en-tête de la grille (${boxes.length} cases)`);
-check(await frame.locator('#cp-next').isDisabled(), '« → » grisé tant que deux colonnes ne sont pas cochées');
-check((await clipped()).length === 0, 'création d’un groupe : cases et boutons tiennent dans la ligne');
 {
-  // Une case est aussi large que sa colonne (à 2 px près de marge) : on peut cliquer n'importe où sur la colonne.
-  const wide = await frame.evaluate(() => [...document.querySelectorAll('.cp-pick')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.label, r.left, r.right]; }));
-  const o = (await (await frame.frameElement()).boundingBox()).x;
-  check(wide.every(([label, left, right]) => near(left + o, h0[label].left + 1) && near(right + o, h0[label].right - 1)), 'chaque case couvre toute la largeur de son en-tête');
+  // Les colonnes sont des pastilles NOMMÉES, dans l'ordre des en-têtes de la grille : le choix ne dépend pas de l'endroit où la grille a défilé.
+  const names = await headers();
+  const chips = await frame.locator('.cp-chip .cp-label').allInnerTexts();
+  check(chips.length === 13 && JSON.stringify(chips) === JSON.stringify(names), `une pastille nommée par colonne, dans l'ordre des en-têtes de la grille (${chips.length} pastilles)`);
+  const geo = await frame.evaluate(() => { const c = document.querySelector('.cp-chip').getBoundingClientRect(); const t = document.querySelector('#cp-cancel').getBoundingClientRect(); return { chip: c.top + c.height / 2, tool: t.top + t.height / 2, height: c.height, row: t.height, dashedEmpty: [...document.querySelectorAll('.cp-chip')].filter(e => !e.textContent.trim()).length }; });
+  check(Math.abs(geo.chip - geo.tool) <= 1 && Math.abs(geo.height - geo.row) <= 1 && geo.dashedEmpty === 0, `les pastilles sont sur la ligne des boutons, à la même hauteur (${geo.height} px) : aucune case vide`);
 }
+check(await frame.locator('#cp-next').isDisabled(), '« → » grisé tant que deux colonnes ne sont pas cochées');
+check((await clipped()).length === 0, 'création d’un groupe : pastilles et boutons tiennent dans la ligne');
+await noOverlap('création, choix des colonnes');
+await contrastCheck('d’une pastille de colonne', '.cp-chip .cp-label', '.cp-chip');
 await page.screenshot({ path: join(SHOTS, `collapse-1-nouveau-groupe-${LANG}-${SCHEME}.png`) });
 await pickBox('cofinancement').click();
 await page.keyboard.down('Shift');
@@ -182,15 +182,15 @@ await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').waitFor();
 check(await frame.evaluate(() => document.activeElement?.classList.contains('cp-name')), 'le champ du nom a le focus');
 {
-  const h = await headerBoxes();
-  const o = (await (await frame.frameElement()).boundingBox()).x;
-  const r = await frame.evaluate(() => { const b = document.querySelector('.cp-bracket.is-draft').getBoundingClientRect(); return [b.left, b.right]; });
-  check(near(r[0] + o, h['cofinancement'].left) && near(r[1] + o, h['Cofinanceur_P'].right), 'le nom se tape dans l’accolade, sur les 4 colonnes choisies');
+  const sum = await frame.evaluate(() => { const e = document.querySelector('.cp-summary'); return { text: e.textContent, title: e.title, count: e.querySelector('.cp-count').textContent }; });
+  check(/cofinancement/.test(sum.text) && /Cofinanceur_P/.test(sum.text) && sum.count === '4' && sum.title.split(', ').length === 4, `le résumé dit « première → dernière » et le nombre de colonnes (${sum.text})`);
 }
 await noOverlap('création, nom du groupe');
+await contrastCheck('du résumé des colonnes', '.cp-summary', '.cp-summary');
+await page.screenshot({ path: join(SHOTS, `collapse-1b-nom-${LANG}-${SCHEME}.png`) });
 check(await frame.locator('#cp-create').isDisabled(), '« ✓ » grisé tant qu’il n’y a pas de nom');
 await page.keyboard.press('Escape');
-check(await frame.locator('.cp-pick:checked').count() === 4, 'Échap dans le nom : retour aux cases, colonnes toujours cochées');
+check(await frame.locator('.cp-pick:checked').count() === 4, 'Échap dans le nom : retour aux pastilles, colonnes toujours cochées');
 await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').fill('Cofinancement');
 check(await frame.locator('#cp-create').isEnabled(), '« ✓ » s’active avec le nom');
@@ -215,6 +215,48 @@ check(created.pages === before.pages, `la table du widget n’ajoute aucune page
 await frame.locator('#cp-new').click();
 await frame.locator('.cp-pick').first().waitFor();
 check(await pickBox('Cofinanceur_1').isDisabled(), 'une colonne déjà dans un groupe est grisée (une colonne, un groupe)');
+{
+  // Au clavier : une seule pastille dans l'ordre de tabulation ; Espace coche, les flèches passent d'une pastille LIBRE à l'autre (les grisées sont sautées),
+  // Maj + flèche coche aussi, Entrée passe au nom.
+  check(await frame.locator('.cp-pick[tabindex="0"]').count() === 1, 'une seule pastille dans l’ordre de tabulation (les flèches font le reste)');
+  const spot = await frame.evaluate(() => {
+    const all = [...document.querySelectorAll('.cp-pick')];
+    const i = all.findIndex((e, k) => !e.disabled && all[k + 1]?.disabled);
+    const after = all.slice(i + 1).find(e => !e.disabled);
+    return { from: all[i].dataset.label, to: after.dataset.label };
+  });
+  await pickBox(spot.from).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  check(await frame.evaluate(label => document.activeElement?.dataset.label === label, spot.to), `flèche droite : le focus saute les colonnes déjà groupées (« ${spot.from} » → « ${spot.to} »)`);
+  await page.keyboard.press('Shift+ArrowRight');
+  check(await frame.locator('.cp-pick:checked').count() === 3 && await frame.evaluate(() => document.activeElement?.classList.contains('cp-pick')), 'Espace puis Maj + flèche : trois colonnes cochées, le focus suit');
+  await frame.locator('#cp-cancel').click();
+  await frame.locator('#cp-new').click();
+  await frame.locator('.cp-pick').first().waitFor();
+  check(await frame.locator('.cp-pick:checked').count() === 0, 'annuler efface le choix : on repart de zéro');
+}
+{
+  // Glisser sur une pastille fait défiler la règle sans cocher ; le clic d'après coche normalement.
+  await frame.evaluate(() => { document.querySelector('.cp-bar').style.width = '420px'; }); // un cadre étroit : la liste déborde à coup sûr
+  await page.waitForTimeout(150);
+  const wide = await frame.evaluate(() => document.querySelector('.cp-groups').scrollWidth > document.querySelector('.cp-groups').clientWidth + 1);
+  const chip = await frame.locator('.cp-pick:not(:disabled)').first().boundingBox(); // la 1re pastille : elle est dans les 420 px visibles
+  const [x, y] = [chip.x + chip.width / 2, chip.y + chip.height / 2];
+  await page.mouse.move(x, y); // boundingBox d'un élément du cadre : déjà en coordonnées de la page
+  await page.mouse.down();
+  await page.mouse.move(x - 150, y, { steps: 6 });
+  await page.mouse.up();
+  const moved = await frame.evaluate(() => document.querySelector('.cp-groups').scrollLeft);
+  check(wide && moved > 100 && await frame.locator('.cp-pick:checked').count() === 0, `glisser sur une pastille fait défiler la règle (${Math.round(moved)} px) sans rien cocher`);
+  await frame.evaluate(() => { document.querySelector('.cp-groups').scrollLeft = 0; });
+  await pickBox((await frame.locator('.cp-pick:not(:disabled)').first().getAttribute('data-label'))).click();
+  check(await frame.locator('.cp-pick:checked').count() === 1, 'le clic qui suit un glissé coche normalement (rien n’est resté avalé)');
+  await frame.evaluate(() => { document.querySelector('.cp-bar').style.width = ''; });
+  await frame.locator('#cp-cancel').click();
+  await frame.locator('#cp-new').click();
+  await frame.locator('.cp-pick').first().waitFor();
+}
 await pickBox('2029_M10_Fonct').click();
 await page.keyboard.down('Shift');
 await pickBox('2029_M30_Pers').click();
@@ -385,6 +427,43 @@ check(await frame.locator('.cp-pick').count() === 0 && (await meta()).groups.len
 await frame.evaluate(async () => { const n = 1500; await grist.docApi.applyUserActions([['BulkAddRecord', 'Projets', Array(n).fill(null), { Nom: Array(n).fill('x') }]]); });
 await page.waitForTimeout(2500);
 await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofinanceur_P']]);
+
+// 11. Table large : 60 colonnes de plus. La grille défile à l'horizontale, ce que le widget ne voit pas : le choix des colonnes ne doit pas en dépendre.
+{
+  const extra = 60;
+  await frame.evaluate(n => grist.docApi.applyUserActions(Array.from({ length: n }, (_, i) => ['AddVisibleColumn', 'Projets', `Mois_${String(i + 1).padStart(2, '0')}`, { type: 'Numeric' }])), extra);
+  await page.waitForTimeout(5500); // la relecture du widget (4 s) voit les nouvelles colonnes
+  const wideBefore = await headers();
+  await frame.locator('#cp-new').click();
+  await frame.locator('.cp-pick').first().waitFor();
+  const chips = await frame.locator('.cp-chip .cp-label').allInnerTexts();
+  check(wideBefore.length === 13 + extra && JSON.stringify(chips) === JSON.stringify(wideBefore), `table large : ${chips.length} pastilles, les mêmes noms que les ${wideBefore.length} en-têtes, dans le même ordre`);
+  check(await frame.evaluate(() => document.querySelector('.cp-groups').scrollWidth > 3 * document.querySelector('.cp-groups').clientWidth), 'la liste des pastilles dépasse largement le cadre : elle se fait glisser');
+  await noOverlap('table large, choix des colonnes');
+  await page.screenshot({ path: join(SHOTS, `collapse-6-table-large-${LANG}-${SCHEME}.png`) });
+  await pickBox('Mois_01').click();
+  await frame.evaluate(() => { const s = document.querySelector('.cp-groups'); s.scrollLeft = s.scrollWidth; });
+  await page.keyboard.down('Shift');
+  await pickBox(`Mois_${extra}`).click();
+  await page.keyboard.up('Shift');
+  const seen = await frame.evaluate(() => { const r = document.activeElement.closest('.cp-chip').getBoundingClientRect(); const s = document.querySelector('.cp-groups').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5; });
+  check(await frame.locator('.cp-pick:checked').count() === extra && seen, `Maj + clic sur une pastille lointaine : ${extra} colonnes cochées, la pastille cliquée reste visible`);
+  await frame.locator('#cp-next').click();
+  await frame.locator('.cp-name').fill('Mois');
+  await noOverlap('table large, nom du groupe');
+  await page.keyboard.press('Enter');
+  await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
+  const t0 = Date.now();
+  await groupBtn('Mois').click();
+  await waitOpen('Mois', false);
+  await page.waitForTimeout(800);
+  const folded = await headers();
+  check(folded.length === 13 && !folded.some(h => h.startsWith('Mois_')), `replier « Mois » : ${extra} colonnes quittent la grille (${Date.now() - t0} ms)`);
+  const t1 = Date.now();
+  await frame.locator('.cp-closed .cp-group').click();
+  await waitOpen('Mois', true);
+  check(JSON.stringify(await settledHeaders()) === JSON.stringify(wideBefore), `déplier « Mois » : les ${wideBefore.length} en-têtes reviennent dans l'ordre d'origine (${Date.now() - t1} ms)`);
+}
 
 check(errors.length === 0, `console du widget sans erreur${errors.length ? ' : ' + errors.join(' / ') : ''}`);
 await browser.close();

@@ -11,6 +11,7 @@ const MESSAGES = {
     cancel: 'Annuler',
     next: 'Continuer : nommer le groupe',
     create: 'Créer',
+    pickHint: 'Colonnes du groupe :',
     pick: '{label} · Maj + clic : jusqu’ici',
     taken: '« {label} » est déjà dans le groupe « {group} ».',
     expand: 'Déplier « {label} »',
@@ -32,6 +33,7 @@ const MESSAGES = {
     cancel: 'Cancel',
     next: 'Continue: name the group',
     create: 'Create',
+    pickHint: 'Group columns:',
     pick: '{label} · Shift + click: up to here',
     taken: '“{label}” is already in the group “{group}”.',
     expand: 'Expand “{label}”',
@@ -177,6 +179,7 @@ const ruler = document.querySelector('#cp-groups');
 const notice = document.querySelector('#cp-status');
 let doc; // le document vu de Grist (load)
 let busy = false; // une écriture est en cours
+let onScreen = 'groups'; // l'écran affiché dans la règle : groups, pick ou name
 let draft = null; // le groupe en cours de création : { picked: Set(colRef), name, step: 'pick' | 'name', last }
 
 const node = (tag, { data, ...props } = {}, ...children) => {
@@ -205,7 +208,7 @@ const tool = (id, name, label, onclick, disabled = false) =>
 const startDraft = () => { draft = { picked: new Set(), name: '', step: 'pick', last: null }; render(); };
 const goTo = step => { draft = step ? { ...draft, step } : null; render(); };
 
-function groupsStep({ spans }) {
+function groupsStep({ spans, total }) {
   const add = tool('cp-new', 'plus', text('newGroup'), startDraft);
   if (!spans.length) { add.classList.add('is-wide'); add.append(text('newGroup')); } // pas encore de groupe : le bouton dit ce qu'il fait
   const tools = [add];
@@ -219,7 +222,7 @@ function groupsStep({ spans }) {
     const closed = here.filter(span => span.closed).map(groupNode);
     return [...closed.length ? [at(node('div', { className: 'cp-junction' }, ...closed), left)] : [], ...here.filter(span => !span.closed).map(groupNode)];
   });
-  return { tools, parts };
+  return { tools, parts, width: `${Math.max(total - ROW_NUMBERS, 120)}px` }; // la règle a la largeur de la grille : les groupes sont alignés sur ses colonnes
 }
 
 function groupNode({ group, left, width, closed }) {
@@ -232,10 +235,12 @@ function groupNode({ group, left, width, closed }) {
   return closed ? node('span', { className: 'cp-closed' }, toggle, remove) : at(node('div', { className: 'cp-bracket' }, toggle, remove), left, width);
 }
 
-// Création, 1re étape : chaque colonne devient une case aussi large qu'elle ; Maj + clic coche la plage.
+// Création, 1re étape : les colonnes visibles, dans l'ordre de la grille, en pastilles nommées. Le widget ne sait pas où la grille a défilé (cadre d'un autre
+// site) : un nom se lit où que la personne soit, au contraire d'une case posée sur la colonne. Maj + clic (ou Maj + flèche) coche la plage.
 function pickStep({ cells, spans }) {
   const owner = new Map(spans.flatMap(({ group }) => group.cols.map(col => [col, group.label])));
-  const free = cells.filter(cell => !cell.hidden && !owner.has(cell.colRef));
+  const shown = cells.filter(cell => !cell.hidden);
+  const free = shown.filter(cell => !owner.has(cell.colRef));
   const toggle = (index, shift) => {
     const [from, to] = shift && draft.last !== null ? [draft.last, index].sort((a, b) => a - b) : [index, index];
     const on = shift || !draft.picked.has(free[index].colRef);
@@ -244,43 +249,64 @@ function pickStep({ cells, spans }) {
     render();
   };
   const next = () => draft.picked.size > 1 && goTo('name');
-  const boxes = cells.filter(cell => !cell.hidden).map(cell => {
+  const arrows = (event, index) => { // flèches : d'une pastille libre à l'autre ; avec Maj, elles cochent aussi
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (event.key === 'Enter') return next();
+    if (!step || !free[index + step]) return;
+    event.preventDefault();
+    if (!event.shiftKey) { draft.last = index + step; return render(); }
+    draft.last ??= index;
+    toggle(index + step, true);
+  };
+  const chips = shown.map(cell => {
     const index = free.indexOf(cell);
     const taken = owner.get(cell.colRef);
+    const on = draft.picked.has(cell.colRef);
     const title = taken ? text('taken', { label: cell.label, group: taken }) : text('pick', { label: cell.label });
     const box = node('input', {
-      className: 'cp-pick', type: 'checkbox', checked: draft.picked.has(cell.colRef), disabled: Boolean(taken), ariaLabel: title, title,
-      data: { label: cell.label, index }, onclick: event => toggle(index, event.shiftKey), onkeydown: event => event.key === 'Enter' && next(),
+      className: 'cp-pick', type: 'checkbox', checked: on, disabled: Boolean(taken), ariaLabel: title, title, tabIndex: index === (draft.last ?? 0) ? 0 : -1,
+      data: { label: cell.label, index }, onclick: event => toggle(index, event.shiftKey), onkeydown: event => arrows(event, index),
     });
-    return at(box, cell.left + 1, cell.width - 2);
+    return node('label', { className: `cp-chip${on ? ' is-on' : ''}${taken ? ' is-taken' : ''}` }, box, node('span', { className: 'cp-box' }, icon('check')), node('span', { className: 'cp-label', textContent: cell.label }));
   });
-  return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-next', 'next', text('next'), next, draft.picked.size < 2)], parts: boxes };
+  const hint = node('span', { className: 'cp-hint', textContent: text('pickHint') });
+  return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-next', 'next', text('next'), next, draft.picked.size < 2)], parts: [hint, ...chips], width: 'max-content', form: true };
 }
 
-// Création, 2e étape : le nom se tape dans le filet du futur groupe, sur les colonnes cochées.
+// Création, 2e étape : un résumé des colonnes cochées (première → dernière, leur nombre), puis le champ du nom.
 function nameStep({ cells }) {
   const chosen = cells.filter(cell => draft.picked.has(cell.colRef));
-  const left = Math.min(...chosen.map(cell => cell.left));
-  const right = Math.max(...chosen.map(cell => cell.left + cell.width));
+  const ends = [chosen[0], chosen[chosen.length - 1]].map(cell => node('span', { className: 'cp-label', textContent: cell.label }));
+  const summary = node('span', { className: 'cp-summary', title: chosen.map(cell => cell.label).join(', ') },
+    ends[0], icon('next'), ends[1], node('span', { className: 'cp-count', textContent: chosen.length }));
   const input = node('input', {
     className: 'cp-name', placeholder: text('groupName'), ariaLabel: text('groupName'), maxLength: 60, value: draft.name, disabled: busy,
     oninput: () => { draft.name = input.value; document.querySelector('#cp-create').disabled = !draft.name.trim(); },
     onkeydown: event => event.key === 'Enter' && create(),
   });
-  return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-create', 'check', text('create'), create, !draft.name.trim())],
-    parts: [at(node('div', { className: 'cp-bracket is-draft' }, input), left, right - left)] };
+  return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-create', 'check', text('create'), create, !draft.name.trim())], parts: [summary, input], width: '100%', form: true };
 }
 
-// Pas de barre de défilement : la règle se fait glisser à la main (sur un endroit vide), ou à la molette. Elle ne suit pas le défilement de la grille
-// (cadre d'un autre site : Grist ne le montre pas au widget) : la personne cale les deux.
+// Pas de barre de défilement : la règle se fait glisser à la main (n'importe où, sauf dans le champ du nom), ou à la molette. Elle ne suit pas le
+// défilement de la grille (cadre d'un autre site : Grist ne le montre pas au widget) : la personne cale les deux. Un glissé ne clique pas.
 ruler.addEventListener('wheel', event => { if (!event.deltaX) ruler.scrollLeft += event.deltaY; }, { passive: true });
 ruler.addEventListener('pointerdown', event => {
-  if (event.button || event.target.closest('button, input')) return;
+  if (event.button || event.target.closest('.cp-name')) return;
   const from = { x: event.clientX, left: ruler.scrollLeft };
-  ruler.setPointerCapture(event.pointerId);
-  ruler.classList.add('is-panning');
-  ruler.onpointermove = move => { ruler.scrollLeft = from.left - (move.clientX - from.x); };
-  ruler.onpointerup = () => { ruler.classList.remove('is-panning'); ruler.onpointermove = ruler.onpointerup = null; };
+  let dragged = false;
+  ruler.onpointermove = move => {
+    if (!dragged && Math.abs(move.clientX - from.x) < 5) return; // un clic qui tremble reste un clic
+    if (!dragged) { dragged = true; ruler.setPointerCapture(move.pointerId); ruler.classList.add('is-panning'); }
+    ruler.scrollLeft = from.left - (move.clientX - from.x);
+  };
+  ruler.onpointerup = ruler.onpointercancel = () => {
+    ruler.classList.remove('is-panning');
+    ruler.onpointermove = ruler.onpointerup = ruler.onpointercancel = null;
+    if (!dragged) return;
+    const swallow = click => click.stopPropagation(); // le clic qui suit le relâchement n'atteint ni pastille ni bouton
+    ruler.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => ruler.removeEventListener('click', swallow, true));
+  };
 });
 
 function render() {
@@ -291,10 +317,12 @@ function render() {
     return;
   }
   const view = layout(doc.columns, doc.groups);
-  const { tools, parts } = !draft ? groupsStep(view) : draft.step === 'pick' ? pickStep(view) : nameStep(view);
-  const strip = node('div', { className: 'cp-ruler' }, ...parts);
-  strip.style.width = `${Math.max(view.total - ROW_NUMBERS, 120)}px`;
-  const scrolled = ruler.scrollLeft; // la personne cale la règle sur la grille à la main : elle garde sa position
+  const { tools, parts, width, form } = !draft ? groupsStep(view) : draft.step === 'pick' ? pickStep(view) : nameStep(view);
+  const strip = node('div', { className: form ? 'cp-ruler is-form' : 'cp-ruler' }, ...parts);
+  strip.style.width = width;
+  const screen = draft?.step || 'groups'; // la personne cale la règle sur la grille à la main : elle garde sa position, sauf quand l'écran change
+  const scrolled = screen === onScreen ? ruler.scrollLeft : 0;
+  onScreen = screen;
   gutter.replaceChildren(...tools);
   ruler.replaceChildren(strip);
   ruler.scrollLeft = scrolled;
@@ -304,7 +332,7 @@ function render() {
     const next = junction.nextElementSibling;
     if (next?.classList.contains('cp-bracket') && next.style.left === junction.style.left) next.style.paddingLeft = `${junction.offsetWidth + 4}px`;
   }
-  strip.querySelector(draft?.step === 'name' ? '.cp-name' : `.cp-pick[data-index="${draft?.last}"]`)?.focus({ preventScroll: true });
+  strip.querySelector(draft?.step === 'name' ? '.cp-name' : `.cp-pick[data-index="${draft?.last}"]`)?.focus();
 }
 
 async function refresh() {

@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Collapse+</title>
   <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-  <script src="collapse-plus.js?v=8" defer></script>
+  <script src="collapse-plus.js?v=9" defer></script>
   <style>
     /* Charte Grist Factory, en discret : une base de gris, un seul bleu, police du système, coins arrondis, 4,5:1 au moins (jetons du kit commun). */
     :root {
@@ -88,17 +88,22 @@
     .cp-closed .cp-del { position: absolute; right: 1px; width: calc(var(--row) - 4px); height: calc(var(--row) - 4px); margin: 0; border-radius: 5px; color: var(--accent-ink); }
     .cp-closed:hover .cp-count { visibility: hidden; }
 
-    /* Création d'un groupe : chaque colonne est une case aussi large qu'elle (cliquer n'importe où dessus), puis le nom se tape dans le filet bleu du futur groupe. */
-    .cp-pick { position: absolute; top: 2px; bottom: calc(var(--rule) + 2px); display: grid; place-content: center; margin: 0; border: 1px dashed var(--border-strong); border-radius: 6px; appearance: none; background: transparent; color: var(--accent-ink); cursor: pointer; }
-    .cp-pick:hover:not(:disabled) { background: var(--surface-sunken); }
-    .cp-pick:checked { border: 1px solid var(--accent-soft-border); background: var(--accent-soft); }
-    .cp-pick::before { content: ''; width: 4px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); opacity: 0; }
-    .cp-pick:checked::before { opacity: 1; }
-    .cp-pick:disabled { border-style: solid; border-color: transparent; background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px); opacity: .7; cursor: not-allowed; }
-    .cp-pick:focus-visible { outline-offset: -2px; }
-    .cp-bracket.is-draft::after { border-color: var(--accent); }
-    .cp-bracket.is-draft::before { content: ''; position: absolute; inset: 2px 1px calc(var(--rule) + 2px); border-radius: 6px; background: var(--accent-soft); }
-    .cp-name { position: relative; flex: 1; min-width: 0; height: var(--row); margin: 0 5px; padding: 0 8px; outline-offset: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+    /* Création d'un groupe, 1re étape : les colonnes en pastilles nommées, dans l'ordre de la grille (un nom se lit où que la grille ait défilé).
+       2e étape : le résumé des colonnes cochées, puis le champ du nom. Même hauteur et même ligne de base que les noms de groupes : rien ne saute. */
+    .cp-ruler.is-form { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; padding-bottom: var(--rule); }
+    .cp-hint { flex: none; padding-right: 2px; color: var(--text-muted); white-space: nowrap; }
+    .cp-chip { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 220px; height: var(--row); padding: 0 8px 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); white-space: nowrap; cursor: pointer; }
+    .cp-chip:hover:not(.is-on, .is-taken) { background: var(--surface-sunken); }
+    .cp-chip.is-on, .cp-summary { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-ink); }
+    .cp-chip.is-taken { border-style: dashed; opacity: .6; cursor: not-allowed; }
+    .cp-pick { position: absolute; inset: 0; margin: 0; border-radius: inherit; appearance: none; background: transparent; cursor: inherit; } /* invisible : la pastille entière se clique */
+    .cp-box { display: grid; place-items: center; flex: none; width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
+    .cp-box svg { width: 9px; height: 9px; stroke-width: 1.8; opacity: 0; }
+    .cp-chip.is-on .cp-box { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); }
+    .cp-chip.is-on .cp-box svg { opacity: 1; }
+    .cp-summary { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 55%; height: var(--row); padding: 0 8px; border: 1px solid var(--accent-soft-border); border-radius: var(--radius-sm); white-space: nowrap; }
+    .cp-summary .cp-label { max-width: 110px; }
+    .cp-name { flex: 1; min-width: 80px; height: var(--row); padding: 0 8px; outline-offset: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
 
     /* La question de la table : elle prend toute la ligne (le cadre est fin : on retire les limites de taille du <dialog>, et le voile n'a rien à assombrir). */
     dialog { inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0 8px; border: 0; background: var(--surface); color: var(--text); }
@@ -111,7 +116,7 @@
       button, .cp-bracket::after, .cp-del { transition: background-color .12s, color .12s, border-color .12s, opacity .12s; }
     }
     @media (forced-colors: active) {
-      .cp-pick:checked { appearance: auto; }
+      .cp-chip.is-on { border-width: 2px; } /* en contraste forcé, les fonds disparaissent : le trait dit « coché » */
     }
   </style>
 </head>

@@ -12,7 +12,7 @@ Un petit widget d'une seule ligne, posé au-dessus d'une vue table. Vous regroup
 
 Une table aux nombreuses colonnes, avec des familles entières (les colonnes de cofinancement, celles d'une année…) dont vous n'avez besoin que de temps en temps : Grist sait masquer des colonnes une à une, pas par paquets (la demande est ouverte depuis 2022 : [grist-core #320](https://github.com/gristlabs/grist-core/issues/320)). Collapse+ comble ce manque :
 
-- **Vous décidez des groupes.** Rien n'est deviné : vous cochez les colonnes, vous nommez le groupe.
+- **Vous décidez des groupes.** Rien n'est deviné : vous cochez les colonnes par leur nom, vous nommez le groupe.
 - **Calé sur la vraie grille.** Chaque groupe est un nom posé sur un filet qui couvre ses colonnes, aligné sur leurs largeurs réelles, même quand vous les élargissez ou les rétrécissez à la main.
 - **Rien ne se perd.** Replier retire les colonnes de la vue (comme « Masquer la colonne » de Grist) ; déplier les remet à leur place, avec leur largeur et leurs options d'affichage.
 - **Discret.** Une seule ligne fine, fond transparent, sans barre de défilement, clair ou sombre, en français ou en anglais selon votre Grist. Les noms ne sont jamais recouverts : ni par le filet, ni par une pastille voisine.
@@ -43,8 +43,8 @@ Vous préférez ne rien héberger ? Le widget tient en deux fichiers et se colle
 
 ## Utilisation
 
-- **Créer un groupe** : le « + » en pointillés dans la marge, à gauche. Chaque colonne devient une case aussi large qu'elle : cliquez-les (Maj + clic pour une plage), puis « → », tapez le nom dans le filet bleu du futur groupe, Entrée. Échap revient en arrière, puis annule. Une colonne ne peut être que dans un groupe.
-  ![Création d'un groupe : une case par colonne, Maj + clic pour une plage](docs/creation.png)
+- **Créer un groupe** : le « + » en pointillés dans la marge, à gauche. Chaque colonne devient une pastille portant son nom, dans l'ordre de la grille, où que la grille ait défilé : cliquez-les (Maj + clic ou Maj + flèche pour une plage), puis « → », tapez le nom du groupe à côté du résumé « première → dernière » des colonnes choisies, Entrée. Échap revient en arrière, puis annule. Une colonne ne peut être que dans un groupe.
+  ![Création d'un groupe : une pastille nommée par colonne, Maj + clic pour une plage](docs/creation.png)
 - **Replier / déplier** : le « − » (ou le nom) d'un groupe. Un groupe replié devient une pastille bleue « + Nom 4 » à l'endroit où ses colonnes étaient ; le nombre dit combien de colonnes sont rangées.
 - **Tout replier / tout déplier** : le bouton à deux chevrons de la marge, à côté du « + ».
 - **Supprimer un groupe** : le × qui apparaît quand on le survole (sur une pastille, il remplace le nombre ; un groupe replié est d'abord déplié : aucune colonne perdue).
@@ -54,7 +54,7 @@ Vous préférez ne rien héberger ? Le widget tient en deux fichiers et se colle
 
 - **Le repli vaut pour tout le monde** : c'est la vue enregistrée du document qui change, pas un affichage personnel.
 - **Une table est créée dans votre document, avec votre accord.** Au premier groupe, une question vous est posée : « Créer la table du widget ? ». Elle s'appelle `CollapsePlus_Groups`, sans page, et garde vos groupes et, pour les colonnes repliées, leur place, largeur et options. Un refus n'écrit rien.
-- **Défilement horizontal** : Grist ne montre pas au widget le défilement de la grille (le widget vit dans un cadre d'un autre site). Si la grille défile, faites défiler la règle d'autant (glissez-la jusqu'à ce que les filets retombent sur les en-têtes).
+- **Défilement horizontal** : Grist ne montre pas au widget le défilement de la grille (le widget vit dans un cadre d'un autre site). Si la grille défile, faites défiler la règle d'autant (glissez-la jusqu'à ce que les filets retombent sur les en-têtes). Seule la création d'un groupe n'en dépend pas : ses pastilles portent le nom des colonnes.
 - **En lecture seule**, les boutons sont grisés.
 - **Limites** : les règles de style conditionnel propres à un champ ne sont pas gardées ; un groupe ne se renomme pas (supprimer puis recréer) ; pas encore mesuré sous Firefox ni sur un Grist auto-hébergé.
 - Vous venez d'une version d'avant le 15/12/2026 (deux tables) ? Au premier chargement, le widget ajoute la colonne manquante et reprend vos colonnes repliées. La table `CollapsePlus_State` est alors vidée et peut être supprimée.
