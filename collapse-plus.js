@@ -331,11 +331,13 @@ let gridMax = 0; // sa course : de combien elle peut défiler (largeur du conten
 // La règle doit pouvoir défiler exactement aussi loin que la grille (même course), sinon l'une arrive au bout avant l'autre et elles se décalent.
 const fit = () => {
   const strip = ruler.firstElementChild;
-  if (synced && strip?.dataset.base) strip.style.width = `${Math.max(+strip.dataset.base, gridMax + ruler.clientWidth)}px`;
+  if (synced && strip?.dataset.base) strip.style.width = `${Math.max(+strip.dataset.base - ADD_COLUMN - scrollbarWidth(), gridMax + ruler.clientWidth)}px`; // la grille fait foi : ni plus (« + », barre) ni moins que sa course
 };
 const hello = () => window.parent.postMessage({ collapsePlus: { hello: true } }, '*');
 window.addEventListener('message', event => {
-  const note = event.source === window.parent ? event.data?.collapsePlus : undefined;
+  // Deux provenances : le script de la page (`collapsePlus`) ou Grist lui-même, s'il envoie le défilement de la vue liée (`scroll`, voir labo/patch-grist-scroll.mjs).
+  const data = event.source === window.parent ? event.data : undefined;
+  const note = data?.collapsePlus ?? (data?.mtype === 4 && data.data?.scroll ? { grid: data.data.scroll.left, max: data.data.scroll.max } : undefined);
   if (!Number.isFinite(note?.grid) || !Number.isFinite(note?.max)) return;
   fromGrid = note.grid;
   if (!synced || note.max !== gridMax) { synced = true; gridMax = note.max; fit(); }

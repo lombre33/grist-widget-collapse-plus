@@ -9,13 +9,14 @@ import { fileURLToPath } from 'node:url';
 
 const LAB = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = process.env.BRIDGE !== 'none';
+const CORE = process.env.BRIDGE === 'core'; // Grist modifié (patch-grist-scroll.mjs + LAB_DIST=.grist-patched) : le défilement vient de Grist, pas d'un script ; une seule direction
 const EXTENSION = process.env.BRIDGE === 'extension'; // le même script, mais chargé comme le ferait une vraie extension de navigateur
 if (EXTENSION) await copyFile(join(LAB, 'scroll-bridge.user.js'), join(LAB, 'extension/scroll-bridge.js')); // une seule source : le script utilisateur
 const checks = [];
 const check = (ok, what) => { checks.push({ ok: Boolean(ok), what }); process.stdout.write(`${ok ? 'OK    ' : 'ÉCHEC '} ${what}\n`); };
 const errors = [];
 const seen = [];
-const { browser, page, widgetFrame, frame: first } = await openLab({ lang: 'fr', scheme: 'light', check: () => {}, errors, console: seen, hostScripts: BRIDGE && !EXTENSION ? [join(LAB, 'scroll-bridge.user.js')] : [], extension: EXTENSION ? join(LAB, 'extension') : '' });
+const { browser, page, widgetFrame, frame: first } = await openLab({ lang: 'fr', scheme: 'light', check: () => {}, errors, console: seen, hostScripts: BRIDGE && !EXTENSION && !CORE ? [join(LAB, 'scroll-bridge.user.js')] : [], extension: EXTENSION ? join(LAB, 'extension') : '' });
 let frame = first;
 
 await frame.evaluate(n => grist.docApi.applyUserActions(Array.from({ length: n }, (_, i) => ['AddVisibleColumn', 'Projets', `Mois_${String(i + 1).padStart(2, '0')}`, { type: 'Numeric' }])), 60);
@@ -30,6 +31,15 @@ await frame.evaluate(async () => {
   await refresh();
 });
 await page.waitForTimeout(1500);
+if (CORE) { // la personne règle « Sélectionner par » la vue table de Projets (le widget pourrait le faire lui-même : il écrit déjà dans les métadonnées)
+  await frame.evaluate(async () => {
+    const s = await grist.docApi.fetchTable('_grist_Views_section');
+    const grid = s.id.find((id, i) => s.parentKey[i] === 'record' && s.parentId[i] > 0);
+    const custom = s.id.find((id, i) => s.parentKey[i] === 'custom');
+    await grist.docApi.applyUserActions([['UpdateRecord', '_grist_Views_section', custom, { linkSrcSectionRef: grid, linkSrcColRef: 0, linkTargetColRef: 0 }]]);
+  });
+  await page.waitForTimeout(2500);
+}
 frame = await widgetFrame(/access=full/);
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 3, null, { timeout: 15000 });
 await page.waitForTimeout(600);
@@ -96,6 +106,7 @@ if (BRIDGE) {
   for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowLeft');
   await both('40 × flèche gauche');
 
+  if (!CORE) {
   // L'autre sens : la règle tirée à la souris, ou à la molette, fait défiler la grille.
   const f = await (await frame.frameElement()).boundingBox();
   await page.mouse.move(f.x + 300, f.y + 20);
@@ -108,7 +119,9 @@ if (BRIDGE) {
   await page.mouse.move(f.x + 150, f.y + 20, { steps: 8 });
   await page.mouse.up();
   await both('règle glissée à la souris (−250) : la grille suit');
+  }
 
+  if (!CORE) {
   // Replier un groupe pendant que la grille est décalée : la règle se redessine sans perdre sa place, et reste calée.
   await page.evaluate(sel => { document.querySelector(sel).scrollLeft = 500; }, PANE);
   await settle();
@@ -117,6 +130,7 @@ if (BRIDGE) {
   frame = await widgetFrame(/access=full/);
   const folded = await both('groupe « 2029 » replié pendant le défilement', { expectEqual: true });
   check(Math.abs(folded.g.left - 500) < 6 || folded.g.left >= 0, `la grille garde sa place après le repli (${folded.g.left})`);
+  }
 }
 check(errors.length === 0, `aucune erreur de console côté widget${errors.length ? ' : ' + errors.join(' | ') : ''}`);
 const host = seen.filter(l => /^(error|warning)/.test(l) && !/favicon|DevTools/.test(l));
