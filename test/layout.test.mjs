@@ -8,7 +8,7 @@ const noop = () => {};
 const never = () => new Promise(noop); // Grist ne répond jamais : le script démarre et reste en attente
 const context = vm.createContext({
   URLSearchParams, document: { querySelector: () => ({ addEventListener: noop }), addEventListener: noop }, location: { search: '', pathname: '/' }, navigator: { language: 'fr' },
-  grist: { ready: noop, docApi: { fetchTable: never, listTables: never }, selectedTable: { getTableId: never } }, setTimeout: noop, setInterval: noop,
+  grist: { ready: noop, onRecord: noop, docApi: { fetchTable: never, listTables: never }, selectedTable: { getTableId: never } }, setTimeout: noop, setInterval: noop,
 });
 vm.runInContext(readFileSync(new URL('../collapse-plus.js', import.meta.url), 'utf8'), context);
 const layout = (...args) => JSON.parse(JSON.stringify(context.layout(...args))); // recopié pour sortir du contexte (sinon deepEqual refuse les prototypes)
