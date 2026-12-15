@@ -65,6 +65,8 @@ async function usage(scheme) {
   let recording = false;
   const still = async (name) => { // la capture fixe se passe de curseur ; en sombre, une seule suffit
     if (scheme === 'dark' && name !== 'ouvert') return;
+    await page.mouse.move(700, 600); // la vraie souris s'écarte aussi : aucune case ni pastille en survol sur l'image fixe
+    await page.waitForTimeout(250);
     await page.evaluate(() => { document.querySelector('#demo-cursor').style.display = 'none'; });
     await page.screenshot({ path: join(DOCS, `${name}${scheme === 'dark' ? '-sombre' : ''}.png`), clip: STRIP });
     await page.evaluate(() => { document.querySelector('#demo-cursor').style.display = ''; });
@@ -103,8 +105,6 @@ async function usage(scheme) {
   await createGroup('2029', '2029_M10_Fonct', '2029_M30_Pers', { shot: false });
   await frame.locator('.cp-bracket .cp-label', { hasText: '2029' }).waitFor();
   await page.waitForTimeout(900);
-  await page.mouse.move(700, 118); // le repère de défilement apparaît au survol de la règle (s'il y a de quoi défiler)
-  await page.waitForTimeout(400);
   await still('ouvert');
 
   // L'animation commence ici : tout est en place, on replie et on déplie.
