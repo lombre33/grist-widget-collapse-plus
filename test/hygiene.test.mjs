@@ -25,3 +25,9 @@ for (const [pattern, what] of forbidden) {
 test('le script se colle tel quel dans le constructeur de widget : ni import ni export', () => {
   assert.doesNotMatch(sources[1][1], /^\s*(import|export)\b/m);
 });
+
+// Un gestionnaire `onkeydown: event => event.key === 'Enter' && go()` renvoie false à chaque autre touche, et un gestionnaire `on…` qui renvoie false annule
+// l'événement : on ne pouvait plus rien taper dans le champ (le labo remplissait le champ sans frapper). Le corps d'un gestionnaire ne doit pas être un `&&`.
+test('aucun gestionnaire on… ne renvoie un booléen (return false annule la frappe, le clic…)', () => {
+  assert.doesNotMatch(sources[1][1], /\bon[a-z]+\s*[:=]\s*(?:\w+|\([^)]*\))\s*=>\s*[^{\n]*(?:&&|\|\|)/);
+});

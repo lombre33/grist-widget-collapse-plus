@@ -192,7 +192,10 @@ check(await frame.locator('#cp-create').isDisabled(), '« ✓ » grisé tant qu�
 await page.keyboard.press('Escape');
 check(await frame.locator('.cp-pick:checked').count() === 4, 'Échap dans le nom : retour aux pastilles, colonnes toujours cochées');
 await frame.locator('#cp-next').click();
-await frame.locator('.cp-name').fill('Cofinancement');
+// À la vraie frappe, touche par touche (`fill` écrit dans le champ sans frapper : il n'aurait pas vu un champ qui refuse les touches).
+await frame.locator('.cp-name').click();
+await page.keyboard.type('Cofinancement', { delay: 20 });
+check(await frame.locator('.cp-name').inputValue() === 'Cofinancement', 'le nom se tape touche par touche, au clavier');
 check(await frame.locator('#cp-create').isEnabled(), '« ✓ » s’active avec le nom');
 await frame.locator('#cp-create').click();
 await frame.locator('dialog[open]').waitFor({ timeout: 5000 });
@@ -262,7 +265,7 @@ await page.keyboard.down('Shift');
 await pickBox('2029_M30_Pers').click();
 await page.keyboard.up('Shift');
 await frame.locator('#cp-next').click();
-await frame.locator('.cp-name').fill('2029');
+await page.keyboard.type('2029', { delay: 20 }); // le champ a déjà le focus : pas besoin de cliquer
 await page.keyboard.press('Enter');
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
 check(await frame.locator('dialog[open]').count() === 0, 'la question ne revient pas une fois la table créée');
@@ -434,6 +437,13 @@ await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofina
   await frame.evaluate(n => grist.docApi.applyUserActions(Array.from({ length: n }, (_, i) => ['AddVisibleColumn', 'Projets', `Mois_${String(i + 1).padStart(2, '0')}`, { type: 'Numeric' }])), extra);
   await page.waitForTimeout(5500); // la relecture du widget (4 s) voit les nouvelles colonnes
   const wideBefore = await headers();
+  {
+    // La règle défile jusqu'au même bout que la grille (la case « + » qui la termine compte, et la barre verticale d'un tableau long) : la dernière colonne est atteignable.
+    // Un peu de blanc en trop (au plus la barre verticale du navigateur) ne gêne pas ; trop court, si.
+    const gridMax = await page.evaluate(() => { const s = document.querySelector('.gridview_data_scroll'); return s.scrollWidth - s.clientWidth; });
+    const rulerMax = await frame.evaluate(() => { const s = document.querySelector('.cp-groups'); return s.scrollWidth - s.clientWidth; });
+    check(gridMax > 1000 && rulerMax >= gridMax - 2 && rulerMax <= gridMax + 17, `la règle défile au moins aussi loin que la grille : ${rulerMax} px contre ${gridMax} px`);
+  }
   await frame.locator('#cp-new').click();
   await frame.locator('.cp-pick').first().waitFor();
   const chips = await frame.locator('.cp-chip .cp-label').allInnerTexts();
@@ -449,7 +459,7 @@ await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofina
   const seen = await frame.evaluate(() => { const r = document.activeElement.closest('.cp-chip').getBoundingClientRect(); const s = document.querySelector('.cp-groups').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5; });
   check(await frame.locator('.cp-pick:checked').count() === extra && seen, `Maj + clic sur une pastille lointaine : ${extra} colonnes cochées, la pastille cliquée reste visible`);
   await frame.locator('#cp-next').click();
-  await frame.locator('.cp-name').fill('Mois');
+  await page.keyboard.type('Mois', { delay: 20 });
   await noOverlap('table large, nom du groupe');
   await page.keyboard.press('Enter');
   await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });

@@ -55,6 +55,7 @@ const text = (key, values = {}) => MESSAGES[language][key].replace(/\{(\w+)\}/g,
 
 // ── 2. Calcul : où dessiner (pur, sans Grist ; testé par test/layout.test.mjs).
 const ROW_NUMBERS = 53; // px avant la première colonne (colonne des numéros de ligne, mesurée dans Grist)
+const ADD_COLUMN = 40; // px après la dernière colonne : la case « + » (ajouter une colonne) qui termine la grille, mesurée dans Grist
 const DEFAULT_WIDTH = 100; // largeur d'une colonne dont aucune largeur n'est enregistrée
 
 // columns : { colRef, label, pos, width, hidden } ; groups : { id, label, cols, hidden }.
@@ -195,6 +196,19 @@ const at = (element, left, width) => {
   return element;
 };
 const locked = () => busy || readonly;
+// Largeur de la barre de défilement verticale de ce navigateur (0 si elle se superpose, comme sur Mac) : la grille d'un tableau long la porte et y perd cette largeur,
+// donc finit plus loin. Le widget ne sait pas si la grille en a une : un peu de blanc en fin de règle vaut mieux que des dernières colonnes hors d'atteinte.
+let scrollbar;
+const scrollbarWidth = () => {
+  if (scrollbar === undefined) {
+    const probe = node('div');
+    probe.style.cssText = 'position: absolute; width: 60px; height: 60px; overflow: scroll; visibility: hidden';
+    document.body.append(probe);
+    scrollbar = probe.offsetWidth - probe.clientWidth;
+    probe.remove();
+  }
+  return scrollbar;
+};
 const icon = name => { // les icônes (traits de 12 px) sont dans index.html
   const svg = document.querySelector(`#cp-i-${name}`).cloneNode(true);
   svg.removeAttribute('id');
@@ -222,7 +236,7 @@ function groupsStep({ spans, total }) {
     const closed = here.filter(span => span.closed).map(groupNode);
     return [...closed.length ? [at(node('div', { className: 'cp-junction' }, ...closed), left)] : [], ...here.filter(span => !span.closed).map(groupNode)];
   });
-  return { tools, parts, width: `${Math.max(total - ROW_NUMBERS, 120)}px` }; // la règle a la largeur de la grille : les groupes sont alignés sur ses colonnes
+  return { tools, parts, width: `${Math.max(total - ROW_NUMBERS + ADD_COLUMN + scrollbarWidth(), 120)}px` }; // la règle a la largeur de la grille (case « + » et barre verticale comprises) : elle défile jusqu'au même bout
 }
 
 function groupNode({ group, left, width, closed }) {
@@ -282,7 +296,7 @@ function nameStep({ cells }) {
   const input = node('input', {
     className: 'cp-name', placeholder: text('groupName'), ariaLabel: text('groupName'), maxLength: 60, value: draft.name, disabled: busy,
     oninput: () => { draft.name = input.value; document.querySelector('#cp-create').disabled = !draft.name.trim(); },
-    onkeydown: event => event.key === 'Enter' && create(),
+    onkeydown: event => { if (event.key === 'Enter') create(); }, // pas `… && create()` : un gestionnaire `on…` qui renvoie false annule la frappe
   });
   return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-create', 'check', text('create'), create, !draft.name.trim())], parts: [summary, input], width: '100%', form: true };
 }
