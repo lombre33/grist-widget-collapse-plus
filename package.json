@@ -1,0 +1,10 @@
+{
+  "name": "grist-widget-collapse-plus",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "description": "Collapse+ : replier et déplier des groupes de colonnes d'une vue table Grist, façon Google Sheets",
+  "scripts": {
+    "test": "node --test test/groups.test.mjs"
+  }
+}
