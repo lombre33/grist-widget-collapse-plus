@@ -88,26 +88,36 @@ await page.waitForTimeout(500);
 const before = await meta();
 const headersBefore = await headers();
 await page.waitForTimeout(4500); // la relecture du widget (4 s) voit la nouvelle largeur
-// Pas de barre de défilement qui recouvre les noms : la native est masquée ; un trait de 2 px, au-dessus des boutons, n'apparaît qu'au survol.
+// Pas de barre de défilement qui recouvre les noms : la native est masquée ; une zone de 5 px, au-dessus des boutons, porte un trait qui n'apparaît qu'au survol et se glisse.
 const thin = await frame.evaluate(() => {
   const scroller = document.querySelector('.cp-groups');
   const thumb = document.querySelector('#cp-thumb').getBoundingClientRect();
   const top = Math.min(...[...document.querySelectorAll('button')].map(b => b.getBoundingClientRect().top));
   return { bar: scroller.offsetHeight - scroller.clientHeight, overflow: scroller.scrollWidth > scroller.clientWidth + 1, hidden: document.querySelector('#cp-thumb').hidden, thumbHeight: thumb.height, thumbBottom: thumb.bottom, top, rest: getComputedStyle(document.querySelector('#cp-thumb')).opacity, width: scroller.clientWidth, scrollWidth: scroller.scrollWidth };
 });
-check(thin.bar === 0 && thin.thumbHeight === 2 && thin.thumbBottom <= thin.top, `aucune barre native (${thin.bar} px) ; le repère fait ${thin.thumbHeight} px et reste au-dessus des boutons`);
+check(thin.bar === 0 && thin.thumbHeight === 5 && thin.thumbBottom <= thin.top, `aucune barre native (${thin.bar} px) ; la zone du repère fait ${thin.thumbHeight} px et reste au-dessus des boutons`);
 check(thin.hidden === !thin.overflow, `le repère n'existe que si la règle déborde (${thin.scrollWidth} px de contenu pour ${thin.width} px de cadre)`);
 check(thin.rest === '0', 'au repos le repère est invisible (opacité 0)');
 await frame.locator('main').hover();
 await page.waitForTimeout(400);
 check(thin.hidden || Number(await frame.evaluate(() => getComputedStyle(document.querySelector('#cp-thumb')).opacity)) > 0.2, 'au survol le repère apparaît (fin et transparent)');
 if (thin.overflow) {
+  // Le trait se saisit à la souris : appuyer dessus, glisser vers la droite, relâcher.
+  const grip = await frame.locator('#cp-thumb').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + 2, { steps: 8 });
+  const dragged = await frame.evaluate(() => ({ scroll: document.querySelector('.cp-groups').scrollLeft, held: document.querySelector('#cp-thumb').classList.contains('is-held') }));
+  await page.mouse.up();
+  check(dragged.scroll > 0 && dragged.held, `glisser le trait à la souris fait défiler la règle (${Math.round(dragged.scroll)} px pour 120 px de glissé)`);
   const frameBox = await (await frame.frameElement()).boundingBox();
+  await frame.evaluate(() => { document.querySelector('.cp-groups').scrollLeft = 0; });
   await page.mouse.move(frameBox.x + 200, frameBox.y + frameBox.height - 8);
   await page.mouse.wheel(0, 150);
   await page.waitForTimeout(300);
-  check(await frame.evaluate(() => document.querySelector('.cp-groups').scrollLeft) > 0, 'la molette fait défiler la règle (sans barre à saisir)');
+  check(await frame.evaluate(() => document.querySelector('.cp-groups').scrollLeft) > 0, 'la molette fait aussi défiler la règle');
   await frame.evaluate(() => { document.querySelector('.cp-groups').scrollLeft = 0; });
+  check(!(await frame.evaluate(() => document.querySelector('#cp-thumb').classList.contains('is-held'))), 'relâché : le trait n’est plus saisi');
 }
 const bandHeight = Math.round((await (await frame.frameElement()).boundingBox()).height);
 check(bandHeight <= 30 && (await clipped()).length === 0, `un bandeau fin d'une seule ligne : ${bandHeight} px de haut, rien de coupé`);

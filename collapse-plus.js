@@ -264,7 +264,7 @@ function nameStep({ cells }) {
     at(node('div', { className: 'cp-bracket is-draft' }, input), left, right - left)];
 }
 
-// La règle n'a pas de barre de défilement : un trait fin (visible au survol seulement) montre où l'on est ; la molette la fait défiler.
+// La règle n'a pas de barre de défilement native : un trait fin (visible au survol seulement) montre où l'on est ; on le glisse, ou on utilise la molette.
 // Elle ne suit pas le défilement de la grille (cadre d'un autre site : Grist ne le montre pas au widget) : la personne cale les deux.
 const showThumb = () => {
   const { scrollLeft, scrollWidth, clientWidth } = ruler;
@@ -274,6 +274,14 @@ const showThumb = () => {
 };
 ruler.addEventListener('scroll', showThumb);
 ruler.addEventListener('wheel', event => { if (!event.deltaX) ruler.scrollLeft += event.deltaY; }, { passive: true });
+// Le trait se saisit à la souris : glisser le déplace (le pointeur reste « capturé » même s'il sort du trait).
+thumb.addEventListener('pointerdown', event => {
+  const from = { x: event.clientX, left: ruler.scrollLeft };
+  thumb.setPointerCapture(event.pointerId);
+  thumb.classList.add('is-held');
+  thumb.onpointermove = move => { ruler.scrollLeft = from.left + (move.clientX - from.x) * (ruler.scrollWidth / ruler.clientWidth); };
+  thumb.onpointerup = () => { thumb.classList.remove('is-held'); thumb.onpointermove = thumb.onpointerup = null; };
+});
 
 function render() {
   if (!doc.section) return void (ruler.textContent = text('noTable'));

@@ -32,17 +32,22 @@
     .cp-status { position: absolute; top: 2px; right: 6px; z-index: 3; padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface); color: var(--danger-ink); }
     .cp-status:empty { display: none; }
 
-    /* La règle (22 px), collée au bas du cadre, juste au-dessus des en-têtes. Pas de barre de défilement : un trait de 2 px, au survol, en haut. */
+    /* La règle (22 px), collée au bas du cadre, juste au-dessus des en-têtes. Pas de barre de défilement native : une zone de 5 px en haut porte un trait fin,
+       visible au survol de la règle ; on le glisse à la souris (il grossit alors un peu). */
     .cp-groups { margin-top: auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
     .cp-groups::-webkit-scrollbar { display: none; }
     .cp-ruler { position: relative; height: 22px; min-width: 100%; }
-    .cp-thumb { position: absolute; top: 0; height: 2px; border-radius: 1px; background: var(--text-muted); opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .cp-thumb { position: absolute; top: 0; z-index: 2; height: 5px; opacity: 0; cursor: grab; touch-action: none; transition: opacity .2s; }
+    .cp-thumb::after { content: ''; position: absolute; inset: 1px 0; border-radius: 2px; background: var(--text-muted); transition: inset .15s; }
+    .cp-thumb:hover::after, .cp-thumb.is-held::after { inset: 0; }
+    .cp-thumb.is-held { cursor: grabbing; }
     main:hover .cp-thumb { opacity: .45; }
+    main .cp-thumb:hover, main .cp-thumb.is-held { opacity: .85; }
 
     /* Boutons : discrets (transparents, un filet au survol). */
     button, input[type="text"] { font: inherit; color: var(--text); }
     .cp-corner, .cp-group, .cp-del, dialog button { height: 17px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
-    .cp-corner { position: absolute; bottom: 3px; width: 22px; padding: 0; border-color: var(--border); }
+    .cp-corner { position: absolute; bottom: 1px; height: 16px; width: 22px; padding: 0; border-color: var(--border); }
     .cp-corner.is-wide { width: auto; padding: 0 8px; }
     #cp-new { border-style: dashed; }
     #cp-next:not(:disabled), #cp-create:not(:disabled), .cp-primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
@@ -55,19 +60,19 @@
     .cp-bracket:not(.is-draft)::after { content: ''; position: absolute; inset: auto 1px 0; height: 4px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: 3px 3px 0 0; }
     .cp-junction { position: absolute; bottom: 0; display: flex; gap: 4px; height: 22px; transform: translateX(-11px); }
     .cp-group { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px 0 3px; white-space: nowrap; }
-    .cp-bracket .cp-group { position: absolute; top: 3px; left: 0; max-width: calc(100% - 18px); }
-    .cp-closed { position: relative; top: 3px; }
+    .cp-bracket .cp-group { position: absolute; top: 5px; left: 0; max-width: calc(100% - 18px); }
+    .cp-closed { position: relative; top: 5px; }
     .cp-sign { display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid var(--border-strong); border-radius: 3px; font-weight: 700; line-height: 1; }
     .cp-closed .cp-sign { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
     .cp-closed .cp-label { color: var(--accent-ink); }
     .cp-label { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
     .cp-del { color: var(--text-muted); opacity: 0; }
-    .cp-bracket .cp-del { position: absolute; top: 3px; right: 2px; }
+    .cp-bracket .cp-del { position: absolute; top: 5px; right: 2px; }
     :is(.cp-bracket, .cp-closed):hover .cp-del, .cp-del:focus-visible { opacity: 1; }
 
     /* Création d'un groupe : une case par colonne, puis le nom dans l'accolade. */
-    .cp-pick { position: absolute; bottom: 3px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-    .cp-name { position: absolute; inset: 3px 4px auto; height: 17px; min-width: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+    .cp-pick { position: absolute; bottom: 1px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+    .cp-name { position: absolute; inset: 5px 4px auto; height: 17px; min-width: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
 
     /* La question de la table, sur la même ligne (le cadre ne fait que 27 px : on retire les limites de taille du <dialog>). */
     dialog { width: calc(100% - 12px); max-width: none; max-height: none; margin: auto; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
