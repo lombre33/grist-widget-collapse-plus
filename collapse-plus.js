@@ -32,6 +32,8 @@ const MESSAGES = {
     jumpNoDoc: 'pas de saut vers la grille : la colonne Doc de la table CollapsePlus_Groups est absente ou vide',
     jumpNoAddress: 'pas de saut vers la grille : adresse du document non reconnue',
     jumpNoRow: 'pas de saut vers la grille : ligne du curseur inconnue',
+    jumpClick: 'ce navigateur attend un clic dans le widget avant de laisser la grille suivre',
+    jumpRefused: 'le navigateur a refusé de déplacer la grille (cliquer une fois dans le widget, puis réessayer)',
   },
   en: {
     noAccess: 'Full document access required: right panel › Custom widget › Access.',
@@ -62,9 +64,11 @@ const MESSAGES = {
     jumpNoDoc: 'no jump to the grid: the Doc column of the CollapsePlus_Groups table is missing or empty',
     jumpNoAddress: 'no jump to the grid: document address not recognised',
     jumpNoRow: 'no jump to the grid: cursor row unknown',
+    jumpClick: 'this browser waits for a click in the widget before letting the grid follow',
+    jumpRefused: 'the browser refused to move the grid (click once in the widget, then try again)',
   },
 };
-const VERSION = 14; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
+const VERSION = 15; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -388,24 +392,39 @@ async function findAddress() {
 const canJump = () => Boolean(address && cursorRow && doc.section && doc.groups.length) && noted().off !== address;
 // Pourquoi le saut est offert ou non : dit dans l'info-bulle de la règle, avec la version du script (pour savoir d'un survol ce qui tourne chez quelqu'un).
 let broken = ''; // la migration a été refusée par Grist : son message
-const jumpState = () => {
-  if (broken) return text('failed', { error: broken });
-  const state = readonly ? 'jumpReadonly' : !doc.groups.length ? 'jumpNoGroup' : !doc.docUrl ? 'jumpNoDoc' : !address ? 'jumpNoAddress' : !cursorRow ? 'jumpNoRow' : noted().off === address ? 'jumpOff' : 'jumpReady';
-  return text(state);
-};
+const jumpKey = () => (readonly ? 'jumpReadonly' : !doc.groups.length ? 'jumpNoGroup' : !doc.docUrl ? 'jumpNoDoc' : !address ? 'jumpNoAddress' : !cursorRow ? 'jumpNoRow' : noted().off === address ? 'jumpOff' : 'jumpReady');
+const jumpState = () => (broken ? text('failed', { error: broken }) : text(jumpKey()));
 
 // Grist ne fait défiler que si son curseur change de colonne, et « au plus court » : une colonne visée depuis la gauche s'arrête au bord droit. Trois
 // sauts, la première colonne, la dernière, puis la cible : où que soient le curseur et la grille, la cible arrive par la droite, donc au bord gauche,
 // et la règle se pose au même endroit (mesuré : au pixel près).
 async function jump(cell) {
   if (!cell || !canJump()) return;
+  let proving;
   if (!proven) {
     try { await note({ at: Date.now(), last: lastTry }); } catch { return; } // sans filet (document en lecture seule) : pas de saut
-    setTimeout(() => { proven = true; lastTry = false; note(null).catch(() => {}); }, 1500); // le widget est toujours là : la page ne s'est pas rechargée
+    proving = setTimeout(() => { proven = true; lastTry = false; note(null).catch(() => {}); }, 1500); // le widget est toujours là : la page ne s'est pas rechargée
   }
   const shown = layout(doc.columns, doc.groups).cells.filter(other => !other.hidden);
-  for (const { colRef } of [shown[0], shown.at(-1), cell]) window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
+  try {
+    for (const { colRef } of [shown[0], shown.at(-1), cell]) window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
+  } catch { // le navigateur refuse à ce cadre de changer l'adresse de la page : rien n'est prouvé, la règle reste où elle est, et la personne le lit
+    clearTimeout(proving);
+    note(null).catch(() => {});
+    tell('jumpRefused');
+    return;
+  }
   ruler.scrollLeft = cell.left - ROW_NUMBERS;
+}
+
+// Une molette qui ne fait rien ne dit pas pourquoi : la raison s'écrit dans le widget, avec la version qui tourne, une fois par raison et quelques secondes.
+const told = new Set();
+function tell(reason) {
+  if (told.has(reason)) return;
+  told.add(reason);
+  const message = `Collapse+ ${VERSION} : ${text(reason)}`;
+  notice.textContent = message;
+  setTimeout(() => { if (notice.textContent === message) notice.textContent = ''; }, 8000);
 }
 
 // La grille suit la règle : au relâché d'un glissé, ou après la molette, elle va à la colonne la plus proche du bord gauche de la règle (qui s'y cale).
@@ -413,8 +432,9 @@ async function jump(cell) {
 // sans geste (mesuré, bloqueur de redirections actif : labo/banc/deux-sites-serveur.mjs et sans-clic-serveur.mjs). Sauf sous Firefox (144 et suivants),
 // qui demanderait alors à la personne si elle autorise le cadre à changer l'adresse : chez lui, pas avant un premier clic dans le widget.
 function follow() {
+  if (draft) return;
   const waitsForClick = navigator.userAgent.includes('Firefox/') && navigator.userActivation?.hasBeenActive === false;
-  if (draft || !canJump() || waitsForClick) return;
+  if (!canJump() || waitsForClick) { if (doc?.groups.length) tell(canJump() ? 'jumpClick' : jumpKey()); return; }
   const x = ruler.scrollLeft + ROW_NUMBERS;
   const shown = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
   jump(shown.reduce((best, cell) => (Math.abs(cell.left - x) < Math.abs(best.left - x) ? cell : best), shown[0]));
@@ -476,9 +496,12 @@ function snap(written) {
   const hits = written.map(({ colId, stayed }) => ({ stayed, index: cells.findIndex(cell => cell.colId === colId && !cell.computed) })).filter(hit => hit.index >= 0);
   if (!hits.length) return;
   const { index, stayed } = hits.reduce((first, hit) => (hit.index < first.index ? hit : first));
+  reveal([cells[index], stayed && cells[index + 1]]); // après Tab, le curseur est sur la colonne suivante : Grist la montre aussi
+}
+function reveal(cells) {
   const width = gutter.offsetWidth + ruler.clientWidth - scrollbarWidth();
   let left = ruler.scrollLeft;
-  for (const cell of [cells[index], stayed && cells[index + 1]]) { // après Tab, le curseur est sur la colonne suivante : Grist la montre aussi
+  for (const cell of cells) {
     if (cell) left = Math.min(Math.max(left, cell.left + cell.width - width), cell.left - ROW_NUMBERS);
   }
   ruler.scrollLeft = left;
@@ -568,9 +591,22 @@ document.addEventListener('keydown', event => {
 const idle = () => !busy && !document.hidden && draft?.step !== 'name';
 const tick = async full => {
   try {
-    if (idle() && (full || await changed(doc))) await refresh();
+    if (!idle() || !(full || await changed(doc))) return;
+    const before = doc.columns;
+    await refresh();
+    touched(before);
   } catch { /* un raté de relecture se rattrape au tour suivant */ }
 };
+
+// Recalage quand la personne touche UNE colonne de la grille (largeur, place, nom, ajout) : Grist l'écrit dans le document, le widget le lit au tour
+// suivant, et cette colonne est à l'écran de qui vient de la toucher. La règle s'y recale, au plus court. Plusieurs colonnes d'un coup : un repli ou
+// un dépli, rien à en déduire. Limite : dans un document partagé, le geste d'une autre personne recale aussi la règle.
+function touched(before) {
+  const old = new Map(before.filter(column => !column.hidden).map(column => [column.colRef, column]));
+  const same = (was, now) => was && was.width === now.width && was.pos === now.pos && was.label === now.label;
+  const hits = doc.columns.filter(column => !column.hidden && !same(old.get(column.colRef), column));
+  if (hits.length === 1 && !draft) reveal(layout(doc.columns, doc.groups).cells.filter(cell => cell.colRef === hits[0].colRef));
+}
 
 grist.ready({ requiredAccess: 'full' });
 // Sans accès complet, certains appels de l'API ne répondent jamais : on n'attend pas plus de 5 secondes.
