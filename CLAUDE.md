@@ -7,4 +7,5 @@ Widget Grist (Grist Factory). Les règles qui font foi sont dans le kit privé `
 - Deux fichiers seulement : `index.html` (page + feuille de style) et `collapse-plus.js` (script classique, **sans import/export** : il doit rester collable dans le constructeur de widget de Grist). Sans framework ni construction. Interface en français et en anglais dans le même lot.
 - Mesurer dans un vrai Grist (`labo/run-collapse.mjs`), jamais contre un faux Grist écrit par nous. Une passe ciblée avant chaque push ; la page complète démarrée, console sans erreur.
 - Aucune table créée sans l'accord de la personne ; écrire dans `_grist_Views_section_field` est la raison d'être du widget (accès complet).
+- À chaque changement de `collapse-plus.js`, augmenter le numéro dans `index.html` (`collapse-plus.js?v=N`) : sans ça, le navigateur de la personne garde l'ancien script (arrivé le 15/12/2026).
 - Pas de `console.log`, pas de secret, pas de prénom dans le code publié.
