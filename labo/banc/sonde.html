@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Sonde du banc d'essais</title>
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+</head>
+<body style="margin:0;font:12px sans-serif">
+<button id="b" style="margin:4px">sonde</button>
+<script>
+// Un widget d'essai, pas le widget publié : il fait ce que le banc lui demande par message (aucun geste simulé dans ce cadre, pour mesurer les règles
+// du navigateur sur l'activation) et garde ce qu'il a vu dans window.sonde.
+const sonde = window.sonde = { log: [], pushed: [], clicks: 0 };
+grist.ready({ requiredAccess: 'full' });
+grist.onRecord(record => { sonde.row = record?.id; });
+document.getElementById('b').addEventListener('click', () => { sonde.clicks++; });
+addEventListener('message', event => {
+  if (event.data?.mtype === 4) sonde.pushed.push(event.data.data);
+  const ask = event.data?.sonde;
+  if (!ask) return;
+  const note = { how: ask.how, active: navigator.userActivation?.isActive, hasBeen: navigator.userActivation?.hasBeenActive };
+  try {
+    if (ask.how === 'replace') window.top.location.replace(ask.url);
+    else if (ask.how === 'href') window.top.location.href = ask.url;
+    else if (ask.how === 'open') window.open(ask.url, '_top');
+    else if (ask.how === 'anchor') { const a = Object.assign(document.createElement('a'), { href: ask.url, target: '_top' }); document.body.append(a); a.click(); a.remove(); }
+    else if (ask.how === 'hash') window.top.location.hash = ask.url;
+    else if (ask.how === 'read') note.read = String(window.top.location.href);
+  } catch (error) { note.error = String(error).slice(0, 160); }
+  sonde.log.push(note);
+});
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const LAB = dirname(fileURLToPath(import.meta.url));
 const OUT = process.argv[2] || join(LAB, 'shots');
 const say = (what, value) => process.stdout.write(`${what}${value === undefined ? '' : ' : ' + JSON.stringify(value)}\n`);
-const { browser, page, widgetFrame, frame: first } = await openLab({ lang: 'fr', scheme: 'light', hostScripts: [join(LAB, 'scroll-bridge.user.js')], width: 1280, height: 800 });
+const { browser, page, widgetFrame, frame: first } = await openLab({ lang: 'fr', scheme: 'light', width: 1280, height: 800 });
 let frame = first;
 await frame.evaluate(n => grist.docApi.applyUserActions(Array.from({ length: n }, (_, i) => ['AddVisibleColumn', 'Projets', `Mois_${String(i + 1).padStart(2, '0')}`, { type: 'Numeric' }])), 20);
 await page.waitForTimeout(1200);

@@ -24,6 +24,8 @@ const MESSAGES = {
     askYes: 'Créer la table',
     askNo: 'Ne pas créer',
     failed: 'Grist a refusé le changement : {error}',
+    goTo: 'Amener la grille sur « {label} »',
+    jumpOff: 'Le saut vers la grille est coupé : l’adresse de cette page n’est plus celle que le widget connaît (document renommé ?).',
   },
   en: {
     noAccess: 'Full document access required: right panel › Custom widget › Access.',
@@ -46,6 +48,8 @@ const MESSAGES = {
     askYes: 'Create the table',
     askNo: 'Do not create',
     failed: 'Grist refused the change: {error}',
+    goTo: 'Bring the grid to “{label}”',
+    jumpOff: 'Jumping to the grid is off: this page address is no longer the one the widget knows (document renamed?).',
   },
 };
 const params = new URLSearchParams(location.search);
@@ -84,11 +88,15 @@ function layout(columns, groups) {
 const FIELDS = '_grist_Views_section_field';
 const GROUPS = 'CollapsePlus_Groups';
 const OLD_STATE = 'CollapsePlus_State'; // la 2e table des versions d'avant le 15/12/2026
-const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text']];
+// `Doc` est une formule : l'adresse du document telle que Grist l'écrit (avec son nom), que le widget ne peut lire nulle part ailleurs. `Jump` garde
+// le saut en cours, le temps de savoir si la page s'est rechargée (voir « Aller à un groupe »).
+const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text'], ['Doc', 'Text', 'SELF_HYPERLINK()'], ['Jump', 'Text']];
+const addColumn = (table, [id, type, formula]) => ['AddColumn', table, id, formula ? { type, isFormula: true, formula } : { type }];
 
 const apply = actions => grist.docApi.applyUserActions(actions);
 const fetchTable = name => grist.docApi.fetchTable(name);
 const parseList = json => { try { return JSON.parse(json) || []; } catch { return []; } };
+const parseNote = json => { try { return JSON.parse(json) || {}; } catch { return {}; } };
 // Une table de Grist arrive en colonnes ({ id: [...], Nom: [...] }) : on la lit en lignes.
 const rows = table => table.id.map((id, i) => Object.fromEntries(Object.entries(table).map(([name, values]) => [name, values[i]])));
 
@@ -100,7 +108,7 @@ async function migrate() {
   if (!tableIds.includes(GROUPS)) return;
   const groups = await fetchTable(GROUPS);
   const state = tableIds.includes(OLD_STATE) ? rows(await fetchTable(OLD_STATE)) : [];
-  const actions = 'Hidden' in groups ? [] : [['AddColumn', GROUPS, 'Hidden', { type: 'Text' }]];
+  const actions = GROUP_COLUMNS.filter(([id]) => !(id in groups)).map(column => addColumn(GROUPS, column)); // `Hidden` (15/12/2026), `Doc` et `Jump` (prototype du saut)
   const moved = [];
   for (const group of rows(groups)) {
     const own = state.filter(row => row.Section === group.Section && parseList(group.Cols).includes(row.Col));
@@ -115,26 +123,31 @@ async function migrate() {
 
 // Le document vu du widget : la vue table voisine, ses colonnes (visibles ou repliées) et les groupes de cette vue.
 async function load() {
-  const [sections, fields, columns, tables, tableIds, tableId] = await Promise.all([
-    fetchTable('_grist_Views_section'), fetchTable(FIELDS), fetchTable('_grist_Tables_column'), fetchTable('_grist_Tables'),
+  const [sections, fields, columns, tables, pages, tableIds, tableId] = await Promise.all([
+    fetchTable('_grist_Views_section'), fetchTable(FIELDS), fetchTable('_grist_Tables_column'), fetchTable('_grist_Tables'), fetchTable('_grist_Pages'),
     grist.docApi.listTables(), grist.selectedTable.getTableId(),
   ]);
   const hasTable = tableIds.includes(GROUPS);
   // Notre vue : celle de la page qui porte ce widget, reconnu par son adresse (page hébergée) ou par son code (constructeur de widget).
   const marks = [location.pathname, GROUPS].filter(mark => mark.length > 1);
-  const pages = rows(sections).filter(s => s.parentKey === 'custom' && marks.some(mark => s.options.includes(mark))).map(s => s.parentId);
-  const grids = rows(sections).filter(s => s.parentKey === 'record' && pages.includes(s.parentId));
+  const customs = rows(sections).filter(s => s.parentKey === 'custom' && marks.some(mark => s.options.includes(mark)));
+  const grids = rows(sections).filter(s => s.parentKey === 'record' && customs.some(custom => custom.parentId === s.parentId));
   const tableRef = rows(tables).find(table => table.tableId === tableId)?.id;
-  const section = (grids.find(s => s.tableRef === tableRef) || grids[0])?.id;
+  const grid = grids.find(s => s.tableRef === tableRef) || grids[0];
+  const section = grid?.id;
+  const own = customs.find(custom => custom.parentId === grid?.parentId); // notre propre section, sur la même page
   const labels = new Map(rows(columns).map(column => [column.id, column.label]));
-  const groups = !hasTable ? [] : rows(await fetchTable(GROUPS)).filter(row => row.Section === section)
-    .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden) }));
+  const saved = hasTable ? rows(await fetchTable(GROUPS)) : [];
+  const groups = saved.filter(row => row.Section === section)
+    .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden), jump: parseNote(row.Jump) }));
   const shown = rows(fields).filter(field => field.parentId === section && labels.has(field.colRef))
     .map(field => ({ colRef: field.colRef, label: labels.get(field.colRef), pos: field.parentPos, width: field.width, options: field.widgetOptions, fieldId: field.id }));
   // Un champ replié que la personne a remis elle-même dans la vue n'est plus « replié ».
   const hidden = groups.flatMap(group => group.hidden).filter(h => !shown.some(field => field.colRef === h.col))
     .map(h => ({ colRef: h.col, pos: h.pos, hidden: true }));
-  return { section, hasTable, groups, columns: [...shown, ...hidden], fieldsJson: JSON.stringify(fields) };
+  return { section, hasTable, groups, columns: [...shown, ...hidden], fieldsJson: JSON.stringify(fields),
+    view: grid?.parentId, own: own?.id, linked: Boolean(section) && own?.linkSrcSectionRef === section, docUrl: saved.map(row => row.Doc).find(Boolean),
+    firstPage: rows(pages).sort((a, b) => a.pagePos - b.pagePos)[0]?.viewRef === grid?.parentId }; // la page que Grist ouvre sans « /p/ » dans l'adresse
 }
 
 // Grist ne prévient pas le widget d'un changement de la vue voisine : l'empreinte des champs (place, largeur) dit s'il faut relire.
@@ -146,7 +159,7 @@ async function changed(doc) {
 async function createTable() {
   const { retValues: [{ table_id: table }] } = await apply([['AddRawTable', GROUPS]]);
   const spare = Object.keys(await fetchTable(table)).filter(name => ['A', 'B', 'C'].includes(name));
-  await apply([...GROUP_COLUMNS.map(([id, type]) => ['AddColumn', table, id, { type }]), ...spare.map(id => ['RemoveColumn', table, id])]);
+  await apply([...GROUP_COLUMNS.map(column => addColumn(table, column)), ...spare.map(id => ['RemoveColumn', table, id])]);
 }
 
 const addGroup = (section, label, cols) =>
@@ -222,7 +235,7 @@ const tool = (id, name, label, onclick, disabled = false) =>
 const startDraft = () => { draft = { picked: new Set(), name: '', step: 'pick', last: null }; render(); };
 const goTo = step => { draft = step ? { ...draft, step } : null; render(); };
 
-function groupsStep({ spans, total }) {
+function groupsStep({ cells, spans, total }) {
   const add = tool('cp-new', 'plus', text('newGroup'), startDraft);
   if (!spans.length) { add.classList.add('is-wide'); add.append(text('newGroup')); } // pas encore de groupe : le bouton dit ce qu'il fait
   const tools = [add];
@@ -233,20 +246,24 @@ function groupsStep({ spans, total }) {
   // De gauche à droite. Les groupes repliés au même endroit se suivent dans une jonction, juste avant le groupe ouvert qui y commence éventuellement.
   const parts = [...new Set(spans.map(span => span.left))].sort((a, b) => a - b).flatMap(left => {
     const here = spans.filter(span => span.left === left);
-    const closed = here.filter(span => span.closed).map(groupNode);
-    return [...closed.length ? [at(node('div', { className: 'cp-junction' }, ...closed), left)] : [], ...here.filter(span => !span.closed).map(groupNode)];
+    const closed = here.filter(span => span.closed).map(span => groupNode(span));
+    return [...closed.length ? [at(node('div', { className: 'cp-junction' }, ...closed), left)] : [], ...here.filter(span => !span.closed).map(span => groupNode(span, cells))];
   });
   return { tools, parts, width: `${Math.max(total - ROW_NUMBERS + ADD_COLUMN + scrollbarWidth(), 120)}px` }; // la règle a la largeur de la grille (case « + » et barre verticale comprises) : elle défile jusqu'au même bout
 }
 
-function groupNode({ group, left, width, closed }) {
+function groupNode({ group, left, width, closed }, cells) {
   const label = text(closed ? 'expand' : 'collapse', { label: group.label });
   const toggle = node('button', { className: 'cp-group', type: 'button', ariaLabel: label, ariaExpanded: String(!closed), title: label, disabled: locked(), onclick: () => run(closed ? expand : collapse, [group]) },
     node('span', { className: 'cp-sign' }, icon(closed ? 'plus' : 'minus')), node('span', { className: 'cp-label', textContent: group.label }),
     ...closed ? [node('span', { className: 'cp-count', textContent: group.hidden.length })] : []);
   const removeLabel = text('remove', { label: group.label });
   const remove = node('button', { className: 'cp-del', type: 'button', ariaLabel: removeLabel, title: removeLabel, disabled: locked(), onclick: () => act(() => removeGroup(doc, group)) }, icon('close'));
-  return closed ? node('span', { className: 'cp-closed' }, toggle, remove) : at(node('div', { className: 'cp-bracket' }, toggle, remove), left, width);
+  if (closed) return node('span', { className: 'cp-closed' }, toggle, remove);
+  const head = cells.find(cell => !cell.hidden && group.cols.includes(cell.colRef)); // sa première colonne visible : là où la grille ira
+  const goLabel = text('goTo', { label: group.label });
+  const go = node('button', { className: 'cp-go', type: 'button', ariaLabel: goLabel, title: goLabel, hidden: !canJump(), onclick: () => { jump(head); } }, icon('goto'));
+  return at(node('div', { className: 'cp-bracket' }, toggle, go, remove), left, width);
 }
 
 // Création, 1re étape : les colonnes visibles, dans l'ordre de la grille, en pastilles nommées. Le widget ne sait pas où la grille a défilé (cadre d'un autre
@@ -302,8 +319,13 @@ function nameStep({ cells }) {
 }
 
 // Pas de barre de défilement : la règle se fait glisser à la main (n'importe où, sauf dans le champ du nom), ou à la molette. Elle ne suit pas le
-// défilement de la grille (cadre d'un autre site : Grist ne le montre pas au widget) : la personne cale les deux. Un glissé ne clique pas.
-ruler.addEventListener('wheel', event => { if (!event.deltaX) ruler.scrollLeft += event.deltaY; }, { passive: true });
+// défilement de la grille (cadre d'un autre site : Grist ne le montre pas au widget), mais la grille la suit au relâché (voir « Aller à un groupe »). Un glissé ne clique pas.
+let wheeling; // la molette n'a pas de « relâché » : la grille suit un quart de seconde après le dernier cran
+ruler.addEventListener('wheel', event => {
+  if (!event.deltaX) ruler.scrollLeft += event.deltaY;
+  clearTimeout(wheeling);
+  wheeling = setTimeout(follow, 250);
+}, { passive: true });
 ruler.addEventListener('pointerdown', event => {
   if (event.button || event.target.closest('.cp-name')) return;
   const from = { x: event.clientX, left: ruler.scrollLeft };
@@ -320,33 +342,77 @@ ruler.addEventListener('pointerdown', event => {
     const swallow = click => click.stopPropagation(); // le clic qui suit le relâchement n'atteint ni pastille ni bouton
     ruler.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => ruler.removeEventListener('click', swallow, true));
+    follow();
   };
 });
 
-// Pont de défilement (PROTOTYPE, facultatif) : Grist ne dit rien au widget, mais la PAGE de Grist peut lui parler. Un script utilisateur
-// (labo/scroll-bridge.user.js) y suit la grille voisine et poste son défilement (et sa course) au widget, qui poste le sien en retour. Sans lui, rien ne change.
-let synced = false; // vrai dès que la page a répondu
-let fromGrid = 0; // le dernier défilement reçu de la grille
-let gridMax = 0; // sa course : de combien elle peut défiler (largeur du contenu moins largeur visible)
-// La règle doit pouvoir défiler exactement aussi loin que la grille (même course), sinon l'une arrive au bout avant l'autre et elles se décalent.
-const fit = () => {
-  const strip = ruler.firstElementChild;
-  if (synced && strip?.dataset.base) strip.style.width = `${Math.max(+strip.dataset.base - ADD_COLUMN - scrollbarWidth(), gridMax + ruler.clientWidth)}px`; // la grille fait foi : ni plus (« + », barre) ni moins que sa course
-};
-const hello = () => window.parent.postMessage({ collapsePlus: { hello: true } }, '*');
-window.addEventListener('message', event => {
-  // Deux provenances : le script de la page (`collapsePlus`) ou Grist lui-même, s'il envoie le défilement de la vue liée (`scroll`, voir labo/patch-grist-scroll.mjs).
-  const data = event.source === window.parent ? event.data : undefined;
-  const note = data?.collapsePlus ?? (data?.mtype === 4 && data.data?.scroll ? { grid: data.data.scroll.left, max: data.data.scroll.max } : undefined);
-  if (!Number.isFinite(note?.grid) || !Number.isFinite(note?.max)) return;
-  fromGrid = note.grid;
-  if (!synced || note.max !== gridMax) { synced = true; gridMax = note.max; fit(); }
-  ruler.scrollLeft = note.grid;
+// Aller à un groupe (PROTOTYPE). Grist ne montre pas au widget où la grille a défilé (cadre d'un autre site), mais le widget peut l'y ENVOYER : il ajoute
+// à l'adresse de la page l'ancre d'une cellule (`#a1.s<section>.r<ligne>.c<colonne>`, le « lien vers la cellule » de Grist). Grist y porte son curseur,
+// donc la grille, sans recharger la page SI l'adresse est exactement la sienne (mesuré sur un vrai serveur : labo/banc/nav-serveur.mjs). Elle se
+// reconstruit sans rien lire de la page : l'origine et le document par le jeton d'accès, le nom dans l'adresse par la formule de la colonne `Doc`,
+// la page par notre propre vue. La ligne est celle du curseur de la grille : le widget se lie à elle (« sélectionner par ») pour la recevoir.
+// Le filet : si l'adresse reconstruite n'est pas la bonne (document ouvert sans « /p/ », document renommé), la page se RECHARGE et le widget repart de
+// zéro. Il lui faut une mémoire qui survive : pas celle du navigateur (les consignes l'interdisent), donc le document. Le saut en cours est noté dans la
+// colonne `Jump` du premier groupe, le temps du premier saut de chaque ouverture de page (deux écritures), puis plus rien une fois l'adresse prouvée.
+let address = ''; // l'adresse exacte de la page de Grist, sans ancre
+let cursorRow = 0; // la ligne du curseur de la grille
+let proven = false; // un saut a réussi depuis l'ouverture de la page : l'adresse est la bonne
+let lastTry = false; // le saut précédent a rechargé la page : si le prochain recharge encore, le saut est coupé
+let resumed = false; // la note d'un saut en cours n'est relue qu'une fois, à l'ouverture
+const noted = () => doc.groups[0]?.jump || {}; // { at, last } : saut en cours ; { off } : adresse qui recharge la page, à ne plus tenter
+const note = jump => apply([['UpdateRecord', GROUPS, doc.groups[0].id, { Jump: jump ? JSON.stringify(jump) : '' }]]);
+
+async function findAddress() {
+  const { baseUrl } = await grist.docApi.getAccessToken({ readOnly: true });
+  const [, home, id] = baseUrl.match(/^(.*)\/api\/docs\/([^/~]+)$/) || []; // une copie de travail (« ~ ») a une autre adresse : pas de saut
+  const tail = id && new URL(doc.docUrl).pathname.match(new RegExp(`/(doc/${id}|${id}/[^/]+)/?$`))?.[1];
+  address = tail && doc.view ? `${home}/${tail}/p/${doc.view}` : '';
+}
+const canJump = () => Boolean(address && cursorRow && doc.section && doc.groups.length) && noted().off !== address;
+
+// Grist ne fait défiler que si son curseur change de colonne, et « au plus court » : une colonne visée depuis la gauche s'arrête au bord droit. Trois
+// sauts, la première colonne, la dernière, puis la cible : où que soient le curseur et la grille, la cible arrive par la droite, donc au bord gauche,
+// et la règle se pose au même endroit (mesuré : au pixel près).
+async function jump(cell) {
+  if (!cell || !canJump()) return;
+  if (!proven) {
+    try { await note({ at: Date.now(), last: lastTry }); } catch { return; } // sans filet (document en lecture seule) : pas de saut
+    setTimeout(() => { proven = true; lastTry = false; note(null).catch(() => {}); }, 1500); // le widget est toujours là : la page ne s'est pas rechargée
+  }
+  const shown = layout(doc.columns, doc.groups).cells.filter(other => !other.hidden);
+  for (const { colRef } of [shown[0], shown.at(-1), cell]) window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
+  ruler.scrollLeft = cell.left - ROW_NUMBERS;
+}
+
+// La grille suit la règle : au relâché d'un glissé, ou après la molette, elle va à la colonne la plus proche du bord gauche de la règle (qui s'y cale).
+// Pas avant un premier clic dans le widget : Firefox (144 et suivants) demande alors à la personne si elle autorise le cadre à changer l'adresse.
+function follow() {
+  if (draft || !canJump() || navigator.userActivation?.hasBeenActive === false) return;
+  const x = ruler.scrollLeft + ROW_NUMBERS;
+  const shown = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
+  jump(shown.reduce((best, cell) => (Math.abs(cell.left - x) < Math.abs(best.left - x) ? cell : best), shown[0]));
+}
+
+// À l'ouverture : une note de saut toute fraîche veut dire que ce saut a rechargé la page. Sur la première page du document, c'est peut-être l'adresse
+// sans « /p/ » : Grist vient de prendre la nôtre, le prochain saut dira. Sinon (ou si ce prochain saut recharge encore), c'est le nom du document qui
+// a changé (la formule de Grist garde l'ancien) : l'adresse est notée et le saut coupé, plutôt que de recharger la page à chaque clic. Il reprend seul
+// quand l'adresse reconstruite change.
+async function resume() {
+  if (resumed || !address) return;
+  resumed = true;
+  const { at, last } = noted();
+  if (!at || Date.now() - at > 30000) return;
+  lastTry = doc.firstPage && !last;
+  if (lastTry) return;
+  await note({ off: address }).catch(() => {});
+  notice.textContent = text('jumpOff');
+  await refresh();
+}
+grist.onRecord(record => { // la première ligne reçue rend le saut possible : les viseurs apparaissent
+  const first = !cursorRow;
+  cursorRow = record?.id || cursorRow;
+  if (first && cursorRow && doc) render();
 });
-ruler.addEventListener('scroll', () => { // un défilement qui ne vient pas de la grille (glisser, molette, pavé tactile) : on le lui renvoie
-  if (synced && Math.abs(ruler.scrollLeft - fromGrid) > 1) window.parent.postMessage({ collapsePlus: { ruler: Math.round(ruler.scrollLeft) } }, '*');
-});
-hello();
 
 function render() {
   gutter.style.width = `${ROW_NUMBERS}px`;
@@ -359,13 +425,11 @@ function render() {
   const { tools, parts, width, form } = !draft ? groupsStep(view) : draft.step === 'pick' ? pickStep(view) : nameStep(view);
   const strip = node('div', { className: form ? 'cp-ruler is-form' : 'cp-ruler' }, ...parts);
   strip.style.width = width;
-  if (/px$/.test(width)) strip.dataset.base = parseFloat(width);
   const screen = draft?.step || 'groups'; // la personne cale la règle sur la grille à la main : elle garde sa position, sauf quand l'écran change
   const scrolled = screen === onScreen ? ruler.scrollLeft : 0;
   onScreen = screen;
   gutter.replaceChildren(...tools);
   ruler.replaceChildren(strip);
-  fit();
   ruler.scrollLeft = scrolled;
   ruler.classList.toggle('is-wide', ruler.scrollWidth > ruler.clientWidth + 1);
   // Un groupe replié et un groupe ouvert qui commencent au même endroit : le nom du groupe ouvert se range après la pastille (mesurée ici, une fois posée).
@@ -378,7 +442,9 @@ function render() {
 
 async function refresh() {
   doc = await load();
+  if (!address && doc.docUrl) await findAddress().catch(() => {}); // dès qu'un groupe existe (la formule a une ligne où se calculer)
   render();
+  await resume();
 }
 
 // Une écriture à la fois : le widget est « occupé » pendant qu'elle part, puis relit le document.
@@ -431,7 +497,6 @@ document.addEventListener('keydown', event => {
 const idle = () => !busy && !document.hidden && draft?.step !== 'name';
 const tick = async full => {
   try {
-    if (synced) hello(); // la course de la grille a pu changer (cadre redimensionné, colonnes ajoutées)
     if (idle() && (full || await changed(doc))) await refresh();
   } catch { /* un raté de relecture se rattrape au tour suivant */ }
 };
@@ -445,6 +510,8 @@ const start = async () => {
     notice.textContent = text('failed', { error: error.message });
   }
   await refresh();
+  // Le saut a besoin de la ligne du curseur de la grille : le widget se lie à elle, une fois (comme « sélectionner par » dans le panneau de droite).
+  if (!readonly && doc.own && doc.section && !doc.linked) await apply([['UpdateRecord', '_grist_Views_section', doc.own, { linkSrcSectionRef: doc.section, linkSrcColRef: 0, linkTargetColRef: 0 }]]).catch(() => {});
 };
 Promise.race([start(), new Promise((_, reject) => setTimeout(reject, 5000))]).then(() => {
   document.body.dataset.cp = 'ready';

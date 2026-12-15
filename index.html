@@ -71,6 +71,8 @@
     .cp-sign { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 50%; }
     .cp-sign svg { width: 8px; height: 8px; stroke-width: 1.6; }
     .cp-label { overflow: hidden; text-overflow: ellipsis; }
+    .cp-go { justify-content: center; width: var(--row); color: var(--text-muted); opacity: .55; }
+    .cp-go:hover:not(:disabled), .cp-go:focus-visible { color: var(--text); opacity: 1; }
     .cp-del { justify-content: center; width: var(--row); margin-left: auto; color: var(--text-muted); opacity: 0; }
     .cp-del:hover:not(:disabled) { color: var(--danger-ink); }
     .cp-bracket:hover .cp-del, .cp-closed:hover .cp-del, .cp-del:focus-visible { opacity: 1; }
@@ -129,6 +131,7 @@
       <svg id="cp-i-minus" viewBox="0 0 12 12"><path d="M2.5 6h7"/></svg>
       <svg id="cp-i-check" viewBox="0 0 12 12"><path d="M2.5 6.5 5 9l4.5-5.5"/></svg>
       <svg id="cp-i-close" viewBox="0 0 12 12"><path d="m3 3 6 6M9 3 3 9"/></svg>
+      <svg id="cp-i-goto" viewBox="0 0 12 12"><path d="M6 2.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4ZM6 .8v2M6 9.2v2M.8 6h2M9.2 6h2"/></svg>
       <svg id="cp-i-next" viewBox="0 0 12 12"><path d="M2.5 6h7M6.5 3l3 3-3 3"/></svg>
       <svg id="cp-i-fold" viewBox="0 0 12 12"><path d="m2.5 3.5 2.5 2.5-2.5 2.5M9.5 3.5 7 6l2.5 2.5"/></svg>
       <svg id="cp-i-unfold" viewBox="0 0 12 12"><path d="M5 3.5 2.5 6 5 8.5M7 3.5 9.5 6 7 8.5"/></svg>

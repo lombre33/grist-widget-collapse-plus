@@ -1,7 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "Collapse+ : défilement synchronisé (essai)",
-  "version": "0.0.1",
-  "description": "PROTOTYPE. Charge scroll-bridge.js dans les pages de Grist. Pour le labo, la page est celle de grist-static (127.0.0.1:8910) ; pour de vrai : https://*.getgrist.com/*.",
-  "content_scripts": [{ "matches": ["http://127.0.0.1:8910/*", "https://*.getgrist.com/*"], "js": ["scroll-bridge.js"], "run_at": "document_idle" }]
-}
