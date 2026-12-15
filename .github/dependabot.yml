@@ -1,0 +1,7 @@
+# Dépendances de développement du labo (le widget lui-même n'en a aucune).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /labo
+    schedule:
+      interval: weekly

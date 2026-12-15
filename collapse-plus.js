@@ -1,0 +1,336 @@
+// Collapse+ : une règle au-dessus de la vue table. Un groupe de colonnes y est une accolade avec son « − » (replier) ou son « + » (déplier).
+// Un seul fichier, sans import : il se colle tel quel dans le « constructeur de widget » de Grist. Sections : textes · calcul · Grist · interface.
+
+// ── 1. Textes : français et anglais dans le même lot (la langue vient de l'adresse du cadre, `language`).
+const MESSAGES = {
+  fr: {
+    noAccess: 'Accès complet au document requis : panneau de droite › Widget personnalisé › Accès.',
+    noTable: 'Aucune vue table sur cette page.',
+    newGroup: 'Nouveau groupe',
+    groupName: 'Nom du groupe',
+    cancel: 'Annuler',
+    next: 'Continuer : nommer le groupe',
+    create: 'Créer',
+    pick: '{label} · Maj + clic : jusqu’ici',
+    taken: '« {label} » est déjà dans le groupe « {group} ».',
+    expand: 'Déplier « {label} »',
+    collapse: 'Replier « {label} »',
+    expandAll: 'Tout déplier',
+    collapseAll: 'Tout replier',
+    remove: 'Supprimer le groupe « {label} »',
+    askTitle: 'Créer la table du widget dans ce document ?',
+    askBody: 'La table « CollapsePlus_Groups » garde vos groupes et, pour les colonnes repliées, leur place, largeur et options.',
+    askYes: 'Créer la table',
+    askNo: 'Ne pas créer',
+    failed: 'Grist a refusé le changement : {error}',
+  },
+  en: {
+    noAccess: 'Full document access required: right panel › Custom widget › Access.',
+    noTable: 'No table view on this page.',
+    newGroup: 'New group',
+    groupName: 'Group name',
+    cancel: 'Cancel',
+    next: 'Continue: name the group',
+    create: 'Create',
+    pick: '{label} · Shift + click: up to here',
+    taken: '“{label}” is already in the group “{group}”.',
+    expand: 'Expand “{label}”',
+    collapse: 'Collapse “{label}”',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
+    remove: 'Delete the group “{label}”',
+    askTitle: 'Create the widget table in this document?',
+    askBody: 'The “CollapsePlus_Groups” table keeps your groups and, for collapsed columns, their position, width and options.',
+    askYes: 'Create the table',
+    askNo: 'Do not create',
+    failed: 'Grist refused the change: {error}',
+  },
+};
+const params = new URLSearchParams(location.search);
+const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
+const readonly = params.get('readonly') === 'true';
+const text = (key, values = {}) => MESSAGES[language][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+// ── 2. Calcul : où dessiner (pur, sans Grist ; testé par test/layout.test.mjs).
+const ROW_NUMBERS = 53; // px avant la première colonne (colonne des numéros de ligne, mesurée dans Grist)
+const DEFAULT_WIDTH = 100; // largeur d'une colonne dont aucune largeur n'est enregistrée
+
+// columns : { colRef, label, pos, width, hidden } ; groups : { id, label, cols, hidden }.
+// Rend les colonnes avec leur place (left, width) et, par groupe, l'étendue de ses colonnes visibles (ou sa jonction s'il est replié).
+function layout(columns, groups) {
+  let left = ROW_NUMBERS;
+  const cells = [...columns].sort((a, b) => a.pos - b.pos).map(column => {
+    const width = column.hidden ? 0 : column.width || DEFAULT_WIDTH;
+    const cell = { ...column, left, width };
+    left += width;
+    return cell;
+  });
+  const spans = groups.flatMap(group => {
+    const own = cells.filter(cell => group.cols.includes(cell.colRef));
+    if (!own.length) return [];
+    const start = Math.min(...own.map(cell => cell.left));
+    const end = Math.max(start, ...own.map(cell => cell.left + cell.width));
+    return [{ group, left: start, width: end - start, closed: group.hidden.length > 0 }];
+  });
+  return { cells, spans, total: left };
+}
+
+// ── 3. Grist : tout ce qui lit ou écrit le document.
+// Replier un groupe = retirer ses champs de la vue table (`_grist_Views_section_field`), comme « Masquer la colonne » ;
+// la place, la largeur et les options de chaque champ retiré sont gardées dans la ligne du groupe (`Hidden`) pour le remettre à l'identique.
+const FIELDS = '_grist_Views_section_field';
+const GROUPS = 'CollapsePlus_Groups';
+const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text']];
+
+const apply = actions => grist.docApi.applyUserActions(actions);
+const fetchTable = name => grist.docApi.fetchTable(name);
+const parseList = json => { try { return JSON.parse(json) || []; } catch { return []; } };
+// Une table de Grist arrive en colonnes ({ id: [...], Nom: [...] }) : on la lit en lignes.
+const rows = table => table.id.map((id, i) => Object.fromEntries(Object.entries(table).map(([name, values]) => [name, values[i]])));
+
+// Le document vu du widget : la vue table voisine, ses colonnes (visibles ou repliées) et les groupes de cette vue.
+async function load() {
+  const [sections, fields, columns, tables, tableIds, tableId] = await Promise.all([
+    fetchTable('_grist_Views_section'), fetchTable(FIELDS), fetchTable('_grist_Tables_column'), fetchTable('_grist_Tables'),
+    grist.docApi.listTables(), grist.selectedTable.getTableId(),
+  ]);
+  const hasTable = tableIds.includes(GROUPS);
+  // Notre vue : celle de la page qui porte ce widget, reconnu par son adresse (page hébergée) ou par son code (constructeur de widget).
+  const marks = [location.pathname, GROUPS].filter(mark => mark.length > 1);
+  const pages = rows(sections).filter(s => s.parentKey === 'custom' && marks.some(mark => s.options.includes(mark))).map(s => s.parentId);
+  const grids = rows(sections).filter(s => s.parentKey === 'record' && pages.includes(s.parentId));
+  const tableRef = rows(tables).find(table => table.tableId === tableId)?.id;
+  const section = (grids.find(s => s.tableRef === tableRef) || grids[0])?.id;
+  const labels = new Map(rows(columns).map(column => [column.id, column.label]));
+  const groups = !hasTable ? [] : rows(await fetchTable(GROUPS)).filter(row => row.Section === section)
+    .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden) }));
+  const shown = rows(fields).filter(field => field.parentId === section && labels.has(field.colRef))
+    .map(field => ({ colRef: field.colRef, label: labels.get(field.colRef), pos: field.parentPos, width: field.width, options: field.widgetOptions, fieldId: field.id }));
+  // Un champ replié que la personne a remis elle-même dans la vue n'est plus « replié ».
+  const hidden = groups.flatMap(group => group.hidden).filter(h => !shown.some(field => field.colRef === h.col))
+    .map(h => ({ colRef: h.col, pos: h.pos, hidden: true }));
+  return { section, hasTable, groups, columns: [...shown, ...hidden], fieldsJson: JSON.stringify(fields) };
+}
+
+// Grist ne prévient pas le widget d'un changement de la vue voisine : l'empreinte des champs (place, largeur) dit s'il faut relire.
+async function changed(doc) {
+  return JSON.stringify(await fetchTable(FIELDS)) !== doc.fieldsJson;
+}
+
+// Crée la table des groupes (données seulement, sans page). Grist y pose trois colonnes vides A, B, C (mesuré) : on les retire.
+async function createTable() {
+  const { retValues: [{ table_id: table }] } = await apply([['AddRawTable', GROUPS]]);
+  const spare = Object.keys(await fetchTable(table)).filter(name => ['A', 'B', 'C'].includes(name));
+  await apply([...GROUP_COLUMNS.map(([id, type]) => ['AddColumn', table, id, { type }]), ...spare.map(id => ['RemoveColumn', table, id])]);
+}
+
+const addGroup = (section, label, cols) =>
+  apply([['AddRecord', GROUPS, null, { Section: section, Label: label, Cols: JSON.stringify(cols) }]]);
+
+async function removeGroup(doc, group) {
+  if (group.hidden.length) await expand(doc, group); // jamais une colonne perdue : on la remet avant
+  await apply([['RemoveRecord', GROUPS, group.id]]);
+}
+
+function collapse(doc, group) {
+  const own = doc.columns.filter(column => group.cols.includes(column.colRef) && !column.hidden);
+  const saved = own.map(column => ({ col: column.colRef, pos: column.pos, width: column.width, options: column.options }));
+  return apply([['UpdateRecord', GROUPS, group.id, { Hidden: JSON.stringify(saved) }], ['BulkRemoveRecord', FIELDS, own.map(column => column.fieldId)]]);
+}
+
+async function expand(doc, group) {
+  const back = group.hidden.filter(h => doc.columns.some(column => column.colRef === h.col && column.hidden));
+  const clear = ['UpdateRecord', GROUPS, group.id, { Hidden: '' }];
+  if (!back.length) return apply([clear]);
+  const { retValues: [ids] } = await apply([['BulkAddRecord', FIELDS, back.map(() => null), {
+    parentId: back.map(() => doc.section), colRef: back.map(h => h.col), parentPos: back.map(h => h.pos), width: back.map(h => h.width || 0), widgetOptions: back.map(h => h.options || ''),
+  }], clear]);
+  // Grist répartit lui-même les champs ajoutés entre leurs voisins : sans cette seconde écriture, l'ordre d'origine ne revient pas (mesuré).
+  return apply([['BulkUpdateRecord', FIELDS, ids, { parentPos: back.map(h => h.pos) }]]);
+}
+
+// ── 4. Interface.
+const ruler = document.querySelector('#cp-groups');
+const thumb = document.querySelector('#cp-thumb');
+const notice = document.querySelector('#cp-status');
+let doc; // le document vu de Grist (load)
+let busy = false; // une écriture est en cours
+let draft = null; // le groupe en cours de création : { picked: Set(colRef), name, step: 'pick' | 'name', last }
+
+const node = (tag, { data, ...props } = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  Object.assign(element.dataset, data);
+  element.append(...children);
+  return element;
+};
+const at = (element, left, width) => {
+  element.style.left = `${left}px`;
+  if (width !== undefined) element.style.width = `${width}px`;
+  return element;
+};
+const locked = () => busy || readonly;
+
+// Un bouton carré du coin (au-dessus des numéros de ligne) : un signe, son nom dans l'info-bulle.
+const corner = (id, sign, label, onclick, slot, disabled = false) =>
+  at(node('button', { id, className: 'cp-corner', type: 'button', textContent: sign, ariaLabel: label, title: label, onclick, disabled: disabled || locked() }), 2 + slot * 25);
+
+const startDraft = () => { draft = { picked: new Set(), name: '', step: 'pick', last: null }; render(); };
+const goTo = step => { draft = step ? { ...draft, step } : null; render(); };
+
+function groupsStep({ spans }) {
+  const parts = [corner('cp-new', '+', text('newGroup'), startDraft, 0)];
+  if (!spans.length) Object.assign(parts[0], { className: 'cp-corner is-wide', textContent: `+ ${text('newGroup')}` });
+  if (spans.length > 1) {
+    const open = spans.some(span => !span.closed);
+    parts.push(corner('cp-all', open ? '−' : '+', text(open ? 'collapseAll' : 'expandAll'), () => run(open ? collapse : expand, spans.map(span => span.group)), 1));
+  }
+  const junctions = new Map(); // les groupes repliés au même endroit se suivent
+  for (const span of spans) {
+    const element = groupNode(span);
+    if (!span.closed) parts.push(element);
+    else junctions.set(span.left, [...(junctions.get(span.left) || []), element]);
+  }
+  for (const [left, elements] of junctions) parts.push(at(node('div', { className: 'cp-junction' }, ...elements), left));
+  return parts;
+}
+
+function groupNode({ group, left, width, closed }) {
+  const label = text(closed ? 'expand' : 'collapse', { label: group.label });
+  const toggle = node('button', { className: 'cp-group', type: 'button', ariaLabel: label, ariaExpanded: String(!closed), title: label, disabled: locked(), onclick: () => run(closed ? expand : collapse, [group]) },
+    node('span', { className: 'cp-sign', textContent: closed ? '+' : '−' }), node('span', { className: 'cp-label', textContent: group.label }));
+  const removeLabel = text('remove', { label: group.label });
+  const remove = node('button', { className: 'cp-del', type: 'button', textContent: '×', ariaLabel: removeLabel, title: removeLabel, disabled: locked(), onclick: () => act(() => removeGroup(doc, group)) });
+  return closed ? node('span', { className: 'cp-closed' }, toggle, remove) : at(node('div', { className: 'cp-bracket' }, toggle, remove), left, width);
+}
+
+// Création, 1re étape : une case au milieu de l'en-tête de chaque colonne ; Maj + clic coche la plage.
+function pickStep({ cells, spans }) {
+  const owner = new Map(spans.flatMap(({ group }) => group.cols.map(col => [col, group.label])));
+  const free = cells.filter(cell => !cell.hidden && !owner.has(cell.colRef));
+  const toggle = (index, shift) => {
+    const [from, to] = shift && draft.last !== null ? [draft.last, index].sort((a, b) => a - b) : [index, index];
+    const on = shift || !draft.picked.has(free[index].colRef);
+    for (const { colRef } of free.slice(from, to + 1)) draft.picked[on ? 'add' : 'delete'](colRef);
+    draft.last = index;
+    render();
+  };
+  const next = () => draft.picked.size > 1 && goTo('name');
+  const boxes = cells.filter(cell => !cell.hidden).map(cell => {
+    const index = free.indexOf(cell);
+    const taken = owner.get(cell.colRef);
+    const title = taken ? text('taken', { label: cell.label, group: taken }) : text('pick', { label: cell.label });
+    const box = node('input', {
+      className: 'cp-pick', type: 'checkbox', checked: draft.picked.has(cell.colRef), disabled: Boolean(taken), ariaLabel: title, title,
+      data: { label: cell.label, index }, onclick: event => toggle(index, event.shiftKey), onkeydown: event => event.key === 'Enter' && next(),
+    });
+    return at(box, cell.left + cell.width / 2 - 8);
+  });
+  return [corner('cp-cancel', '✕', text('cancel'), () => goTo(null), 0), corner('cp-next', '→', text('next'), next, 1, draft.picked.size < 2), ...boxes];
+}
+
+// Création, 2e étape : le nom se tape dans l'accolade du futur groupe, sur les colonnes cochées.
+function nameStep({ cells }) {
+  const chosen = cells.filter(cell => draft.picked.has(cell.colRef));
+  const left = Math.min(...chosen.map(cell => cell.left));
+  const right = Math.max(...chosen.map(cell => cell.left + cell.width));
+  const input = node('input', {
+    className: 'cp-name', placeholder: text('groupName'), ariaLabel: text('groupName'), maxLength: 60, value: draft.name, disabled: busy,
+    oninput: () => { draft.name = input.value; document.querySelector('#cp-create').disabled = !draft.name.trim(); },
+    onkeydown: event => event.key === 'Enter' && create(),
+  });
+  return [corner('cp-cancel', '✕', text('cancel'), () => goTo(null), 0), corner('cp-create', '✓', text('create'), create, 1, !draft.name.trim()),
+    at(node('div', { className: 'cp-bracket is-draft' }, input), left, right - left)];
+}
+
+// La règle n'a pas de barre de défilement : un trait fin (visible au survol seulement) montre où l'on est ; la molette la fait défiler.
+// Elle ne suit pas le défilement de la grille (cadre d'un autre site : Grist ne le montre pas au widget) : la personne cale les deux.
+const showThumb = () => {
+  const { scrollLeft, scrollWidth, clientWidth } = ruler;
+  thumb.hidden = scrollWidth <= clientWidth + 1;
+  thumb.style.left = `${(scrollLeft / scrollWidth) * clientWidth}px`;
+  thumb.style.width = `${(clientWidth / scrollWidth) * clientWidth}px`;
+};
+ruler.addEventListener('scroll', showThumb);
+ruler.addEventListener('wheel', event => { if (!event.deltaX) ruler.scrollLeft += event.deltaY; }, { passive: true });
+
+function render() {
+  if (!doc.section) return void (ruler.textContent = text('noTable'));
+  const view = layout(doc.columns, doc.groups);
+  const strip = node('div', { className: 'cp-ruler' }, ...(!draft ? groupsStep(view) : draft.step === 'pick' ? pickStep(view) : nameStep(view)));
+  strip.style.width = `${Math.max(view.total, 120)}px`;
+  const scrolled = ruler.scrollLeft; // la personne cale la règle sur la grille à la main : elle garde sa position
+  ruler.replaceChildren(strip);
+  ruler.scrollLeft = scrolled;
+  showThumb();
+  strip.querySelector(draft?.step === 'name' ? '.cp-name' : `.cp-pick[data-index="${draft?.last}"]`)?.focus({ preventScroll: true });
+}
+
+async function refresh() {
+  doc = await load();
+  render();
+}
+
+// Une écriture à la fois : le widget est « occupé » pendant qu'elle part, puis relit le document.
+async function act(work) {
+  if (locked()) return;
+  busy = true;
+  render();
+  try {
+    await work();
+    notice.textContent = '';
+  } catch (error) {
+    notice.textContent = text('failed', { error: error.message });
+  }
+  busy = false;
+  await refresh();
+}
+
+const run = (change, groups) => act(async () => {
+  for (const group of groups) {
+    await change(doc, group);
+    doc = await load(); // chaque groupe part de l'état que Grist vient d'écrire
+  }
+});
+
+// La table des groupes est créée avec l'accord de la personne ; un refus n'écrit rien et garde le brouillon.
+const askTable = () => new Promise(done => {
+  const yes = node('button', { value: 'yes', textContent: text('askYes'), className: 'cp-primary' });
+  const dialog = node('dialog', { title: text('askBody'), onclose: () => { dialog.remove(); done(dialog.returnValue === 'yes'); } },
+    node('form', { method: 'dialog' }, node('strong', { textContent: text('askTitle') }), node('button', { value: 'no', textContent: text('askNo') }), yes));
+  document.body.append(dialog);
+  dialog.showModal();
+  yes.focus(); // pas d'attribut `autofocus` : un cadre d'un autre site le refuse (message d'erreur dans la console)
+});
+
+const create = () => draft.picked.size > 1 && draft.name.trim() && act(async () => {
+  if (!doc.hasTable) {
+    if (!(await askTable())) return;
+    await createTable();
+    doc = await load();
+  }
+  await addGroup(doc.section, draft.name.trim(), [...draft.picked]);
+  draft = null;
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && draft && !document.querySelector('dialog[open]')) goTo(draft.step === 'name' ? 'pick' : null);
+});
+
+// Pas de relecture pendant qu'on tape un nom (le champ serait recréé) ni pendant une écriture.
+const idle = () => !busy && !document.hidden && draft?.step !== 'name';
+const tick = async full => {
+  try {
+    if (idle() && (full || await changed(doc))) await refresh();
+  } catch { /* un raté de relecture se rattrape au tour suivant */ }
+};
+
+grist.ready({ requiredAccess: 'full' });
+// Sans accès complet, certains appels de l'API ne répondent jamais : on n'attend pas plus de 5 secondes.
+Promise.race([refresh(), new Promise((_, reject) => setTimeout(reject, 5000))]).then(() => {
+  document.body.dataset.cp = 'ready';
+  setInterval(() => tick(false), 700); // un redimensionnement à la main s'écrit au relâché de la souris
+  setInterval(() => tick(true), 4000);
+}, () => {
+  ruler.textContent = text('noAccess');
+  document.body.dataset.cp = 'no-access';
+});

@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Collapse+ : replier et déplier des groupes de colonnes d'une vue table Grist, façon Google Sheets",
   "scripts": {
-    "test": "node --test test/groups.test.mjs"
+    "test": "node --test test/*.test.mjs"
   }
 }

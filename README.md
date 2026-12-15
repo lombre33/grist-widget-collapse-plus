@@ -1,34 +1,42 @@
-# Collapse+ (preuve de concept)
+# Collapse+
 
-Un widget Grist qui se pose **au-dessus d'une vue table** et y ajoute le repli de groupes de colonnes de Google Sheets : un bouton par groupe, « − » pour replier, « + » pour déplier, en direct.
+Widget Grist qui se pose **au-dessus d'une vue table** et y ajoute le repli de groupes de colonnes de Google Sheets : un « − » pour replier, un « + » pour déplier, en direct. *English below.*
 
-*English below.*
+Deux fichiers seulement : [`index.html`](index.html) (page + feuille de style) et [`collapse-plus.js`](collapse-plus.js) (un script classique, sans import, sans outil de construction).
 
-## Ce qu'il fait
+## Description : ce que fait le widget
 
-- Il se place **juste au-dessus de la vue table** (même page), **sur une seule ligne fine (≈ 28 px)** : chaque groupe est une accolade qui couvre ses colonnes, avec son « − » (replier) ou son « + » (déplier), calée sur les **largeurs réelles** des colonnes, **y compris celles que vous élargissez ou rétrécissez à la main** (Grist enregistre la largeur au relâché de la souris ; le widget la voit en moins d'une seconde). Un groupe replié devient un « + » à la jonction où ses colonnes étaient (plusieurs « + » côte à côte s'il y en a plusieurs au même endroit).
-- **Créer un groupe, sans rien deviner à votre place**, toujours sur la même ligne : « Nouveau groupe » (le « + » en pointillés dans le coin au-dessus des numéros de ligne), cochez les colonnes (Maj + clic pour une plage), « → », tapez le nom **dans l'accolade** du futur groupe, Entrée (ou « ✓ »). Échap revient en arrière, puis annule. Une colonne n'est que dans un groupe. Le × qui apparaît au survol d'un groupe le supprime (un groupe replié est d'abord déplié : aucune colonne perdue).
-- **Replier** retire les colonnes de la vue table, exactement comme « Masquer la colonne » de Grist. **Déplier** les remet à leur place, avec leur largeur et leurs options d'affichage propres à la vue.
-- Dans le coin : « + » (nouveau groupe) et « − »/« + » qui replie ou déplie **tout**.
+- **Une règle d'une seule ligne (≈ 27 px)** juste au-dessus de la vue table : chaque groupe est un filet qui couvre ses colonnes, avec son nom et son « − » (replier) ou son « + » (déplier), calé sur les **largeurs réelles** des colonnes, y compris celles que vous élargissez ou rétrécissez à la main (suivi en moins d'une seconde).
+- **Créer un groupe, sans rien deviner à votre place** : « + » en pointillés dans le coin › cochez les colonnes (Maj + clic pour une plage) › « → » › tapez le nom dans le filet du futur groupe › Entrée. Échap revient en arrière, puis annule. Le × au survol d'un groupe le supprime (replié, il est d'abord déplié : aucune colonne perdue).
+- **Replier** retire les colonnes de la vue table, comme « Masquer la colonne » de Grist. **Déplier** les remet à leur place, avec leur largeur et leurs options d'affichage propres à la vue. Dans le coin : « − »/« + » replie ou déplie **tout**.
+- **Discret** : fond transparent, boutons sans fond, pas de barre de défilement ; si la règle déborde, un trait de 2 px apparaît au survol et la molette la fait défiler.
+
+## Installation et configuration
+
+1. Page de la table › « Ajouter un widget à la page » › « Personnalisé » › même table › **URL personnalisée** : `https://lombre33.github.io/grist-widget-collapse-plus/`.
+2. **Accès : accès complet au document** (`requiredAccess: 'full'`). Justification : replier = retirer des champs de la vue voisine, ce que seule l'écriture dans les tables de métadonnées de Grist permet. Sans cet accès, le widget le dit et indique où le donner.
+3. Régler la hauteur de la section à **≈ 28 px**.
+
+Ou, **dans le constructeur de widget de Grist** : onglet HTML = le contenu de `index.html` de `<style>` à `</main>` ; onglet JavaScript = `collapse-plus.js`. *(Non testé dans le constructeur lui-même : l'hôte qui le sert est bloqué dans l'environnement de développement.)*
+
+**Lu et écrit** : `_grist_Views_section`, `_grist_Views_section_field`, `_grist_Tables_column`, `_grist_Tables` (lecture) ; `_grist_Views_section_field` (retrait et remise des champs) ; et **une seule table**, `CollapsePlus_Groups` (une ligne par groupe : vue, nom, colonnes, et pour les colonnes repliées leur place, largeur et options), **créée uniquement avec votre accord** (« Créer la table » / « Ne pas créer », Échap = refus, rien n'est écrit en cas de refus), sans page. Aucune donnée ne quitte le document, aucun stockage du navigateur.
+
+## Dépendances
+
+**Aucune au chargement** hors le script d'API de Grist (`https://docs.getgrist.com/grist-plugin-api.js`, nommé dans la CSP de la page). Aucune bibliothèque, aucun CDN, aucune police externe. Le dossier `labo/` (tests) a ses propres dépendances de développement (`grist-static`, `playwright`), jamais chargées par le widget.
 
 ## À savoir
 
-- **Hauteur** : une seule ligne d'environ **28 px** suffit ; réglez la section du widget à cette hauteur.
-- **Défilement horizontal** : le widget ne voit pas le défilement de la grille ; si la grille défile, faites défiler la règle du widget du même geste (barre de défilement fine de la règle).
-- **Accès complet au document** demandé : c'est ce qui permet de modifier la vue voisine (`_grist_Views_section_field`). Sans lui, le widget le dit et explique où le donner.
-- **Le repli vaut pour tout le monde** : c'est la vue enregistrée du document qui change, pas un affichage personnel.
-- **Deux tables, créées avec votre accord** (une seule question, « Créer les tables » / « Ne pas créer », Échap = refus ; un refus n'efface rien et la question revient au prochain geste) et sans page : `CollapsePlus_Groups` (une ligne par groupe : vue, nom, colonnes) et `CollapsePlus_State` (une ligne par colonne repliée : place, largeur, options).
-- Grist ne prévient pas un widget d'un changement d'une autre vue : le widget surveille les champs de la vue (place, largeur) toutes les 0,7 s et relit toute la structure toutes les 4 s (quelques petites tables de métadonnées). La colonne des numéros de ligne garde sa largeur, même avec 21 500 lignes (mesuré).
-- En lecture seule, les boutons sont grisés.
-
-## Installer
-
-Dans Grist : sur la page de la table, « Ajouter » › « Ajouter un widget à la page » › « Personnalisé », même table, puis « URL personnalisée » avec l'adresse du widget publié (GitHub Pages : `https://lombre33.github.io/grist-widget-collapse-plus/`), et donner l'**accès complet au document**. Réduire la hauteur de la section pour en faire une barre au-dessus de la table.
+- **Le repli vaut pour tout le monde** : c'est la vue enregistrée du document qui change.
+- **Défilement horizontal** : Grist ne le montre pas au widget (cadre d'un autre site). Si la grille défile, faites défiler la règle d'autant (molette sur la règle).
+- Grist ne prévient pas un widget d'un changement d'une autre vue : les champs de la vue sont relus toutes les 0,7 s (place, largeur) et la structure toutes les 4 s.
+- En lecture seule, les boutons sont grisés. Interface en français et en anglais.
+- Limites : les règles de style conditionnel propres à un champ ne sont pas gardées ; pas de renommage d'un groupe existant (supprimer puis recréer) ; pas encore mesuré sous Firefox ni sur un Grist auto-hébergé.
 
 ## Tester
 
-- `npm test` : le calcul des groupes (Node, sans navigateur).
-- Le labo « vrai Grist » (consignes de dev Grist Factory, sections 4 et 8) : grist-static 0.1.6 dans Chromium, à la vraie souris et au vrai clavier.
+- `npm test` : le calcul de la règle et des gardes de code (Node, sans navigateur).
+- Le labo « vrai Grist » (grist-static 0.1.6 dans Chromium, vraie souris, vrai clavier) : alignement des filets sur les en-têtes de la vraie grille à 2 px près, redimensionnement à la souris, repli et dépli à l'identique, création des groupes, question de la table, relecture après rechargement, console sans erreur.
 
 ```bash
 cd labo
@@ -37,17 +45,10 @@ node lab-server.mjs &          # Grist sur 8910, le widget sur 8911
 node run-collapse.mjs          # LAB_LANG=fr|en, LAB_SCHEME=light|dark ; captures dans labo/shots/
 ```
 
-`run-collapse.mjs` (47 vérifications) : le message sans accès ; aucun groupe deviné au départ ; une case au milieu de chaque en-tête de la **vraie grille** ; Maj + clic ; la question des tables (focus, Échap refuse sans rien écrire et garde le brouillon) ; la création de deux groupes ; **l'alignement des accolades et des « + » sur les en-têtes de la vraie grille, à 2 px près**, groupes ouverts, repliés et dépliés, avec une colonne élargie ; le bandeau tient sur une ligne de 27 px, rien n'est coupé ; **un redimensionnement à la souris** (élargir, rétrécir) est suivi en moins de 2 s ; 1 500 lignes sans décalage ; le repli lu dans la grille, la table d'état sans page ; le dépli dans le même ordre avec la même largeur et les mêmes options ; « Tout replier / Tout déplier » au clavier, deux « + » voisins sans recouvrement ; deux groupes dépliés un par un ; groupes et état relus après un rechargement du cadre ; suppression d'un groupe replié ; Échap annule la création ; console sans erreur.
-
-## Limites connues de la POC
-
-- Une colonne de référence dont l'affichage a été réglé **dans la vue** (et non dans la colonne) reprend l'affichage de la colonne au dépli : non mesuré.
-- Les règles de style conditionnel propres à un champ ne sont pas gardées.
-- Pas de renommage ni de modification des colonnes d'un groupe existant : supprimer puis recréer.
-- Pas encore mesuré sur un serveur Grist réel (Docker) ni sous Firefox ; pas d'empreinte de version (`?v=`) au-delà de 1.
+Sécurité : voir [SECURITY.md](SECURITY.md). Licence : GPL-3.0.
 
 ---
 
 ## English
 
-Collapse+ is a Grist custom widget placed above a table view that adds Google Sheets-style column-group collapse: one button per group, hiding or showing that group's fields in the table view next to it, live. The widget draws one bracket per group right above the table, aligned on the real column widths, with a − / + button. Groups are created in the widget itself: “New group”, tick the columns, name it. Needs full document access; the change applies to the saved view, so to everyone. Two tables, `CollapsePlus_Groups` and `CollapsePlus_State` (created only with your consent, no page), keep the groups and each hidden field's position, width and options to restore it exactly. Licence: GPL-3.0.
+Collapse+ is a Grist custom widget placed above a table view that adds Google Sheets-style column-group collapse (− to collapse, + to expand, live). One thin line (~27 px), aligned on the real column widths, with a bracket per group. Groups are created in the widget: “+”, tick the columns, name it. Needs **full document access** (it removes and restores fields of the neighbouring view in `_grist_Views_section_field`); the change applies to the saved view, so to everyone. One table, `CollapsePlus_Groups`, is created only with your consent. **No dependency** besides Grist's own plugin API script; two files, `index.html` and `collapse-plus.js`, which can also be pasted into Grist's custom widget builder (HTML and JavaScript tabs; not tested in the builder itself yet). Licence: GPL-3.0.

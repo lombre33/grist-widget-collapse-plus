@@ -119,6 +119,12 @@ const checkAlignment = async (when, expected) => {
 const isOpen = label => frame.evaluate(l => [...document.querySelectorAll('.cp-group')].find(b => b.querySelector('.cp-label').textContent === l)?.getAttribute('aria-expanded') === 'true', label);
 const waitOpen = (label, open) => frame.waitForFunction(([l, o]) => [...document.querySelectorAll('.cp-group')].find(b => b.querySelector('.cp-label').textContent === l)?.getAttribute('aria-expanded') === String(o)
   && document.querySelector('.cp-group:disabled') === null, [label, open], { timeout: 15000 });
+// Les en-têtes de la grille, après un court temps de repos, comparés à ceux d'avant tout repli.
+const settled = async () => { await page.waitForTimeout(800); return headers(); };
+const sameAsBefore = (now, what) => {
+  const same = JSON.stringify(now) === JSON.stringify(headersBefore);
+  check(same, `${what}${same ? '' : ' : ' + now.join(', ')}`);
+};
 const groupBtn = label => frame.locator('.cp-group', { has: frame.locator('.cp-label', { hasText: new RegExp(`^${label}$`) }) });
 
 const meta = () => frame.evaluate(async () => {
@@ -131,9 +137,9 @@ const meta = () => frame.evaluate(async () => {
   const label = ref => cols.label[cols.id.indexOf(ref)];
   const list = fields.id.map((id, i) => ({ id, parentId: fields.parentId[i], label: label(fields.colRef[i]), pos: fields.parentPos[i], width: fields.width[i], options: fields.widgetOptions[i] }))
     .filter(f => f.parentId === grid).sort((a, b) => a.pos - b.pos);
-  const state = tables.includes('CollapsePlus_State') ? (await grist.docApi.fetchTable('CollapsePlus_State')).id.length : null;
-  const groups = tables.includes('CollapsePlus_Groups') ? (await grist.docApi.fetchTable('CollapsePlus_Groups')).Label : null;
-  return { grid, fields: list, tables, pages, state, groups };
+  const table = tables.includes('CollapsePlus_Groups') ? await grist.docApi.fetchTable('CollapsePlus_Groups') : null;
+  const hidden = table ? Object.fromEntries(table.Label.map((label, i) => [label, table.Hidden[i] ? JSON.parse(table.Hidden[i]).length : 0])) : null;
+  return { grid, fields: list, tables, pages, groups: table ? table.Label : null, hidden };
 });
 // Ce que la grille de Grist affiche vraiment (en-têtes des colonnes de la vue table).
 const headers = () => page.locator('.gridview_data_header .column_name .test-column-title-text').allInnerTexts();
@@ -150,12 +156,27 @@ await page.waitForTimeout(500);
 const before = await meta();
 const headersBefore = await headers();
 await page.waitForTimeout(4500); // la relecture du widget (4 s) voit la nouvelle largeur
-const scrollbarTop = await frame.evaluate(() => {
+// Pas de barre de défilement qui recouvre les noms : la native est masquée ; un trait de 2 px, au-dessus des boutons, n'apparaît qu'au survol.
+const thin = await frame.evaluate(() => {
   const scroller = document.querySelector('.cp-groups');
-  const ruler = document.querySelector('.cp-ruler').getBoundingClientRect();
-  return { bar: scroller.offsetHeight - scroller.clientHeight, rulerTop: ruler.top, rulerBottom: ruler.bottom, height: window.innerHeight };
+  const thumb = document.querySelector('#cp-thumb').getBoundingClientRect();
+  const top = Math.min(...[...document.querySelectorAll('button')].map(b => b.getBoundingClientRect().top));
+  return { bar: scroller.offsetHeight - scroller.clientHeight, overflow: scroller.scrollWidth > scroller.clientWidth + 1, hidden: document.querySelector('#cp-thumb').hidden, thumbHeight: thumb.height, thumbBottom: thumb.bottom, top, rest: getComputedStyle(document.querySelector('#cp-thumb')).opacity, width: scroller.clientWidth, scrollWidth: scroller.scrollWidth };
 });
-check(scrollbarTop.bar > 0 && scrollbarTop.bar <= 12 && scrollbarTop.rulerTop >= scrollbarTop.bar - 1 && scrollbarTop.rulerBottom <= scrollbarTop.height + 1, `la barre de défilement de la règle est en haut (${scrollbarTop.bar} px), au-dessus des boutons qui restent entiers`);
+check(thin.bar === 0 && thin.thumbHeight === 2 && thin.thumbBottom <= thin.top, `aucune barre native (${thin.bar} px) ; le repère fait ${thin.thumbHeight} px et reste au-dessus des boutons`);
+check(thin.hidden === !thin.overflow, `le repère n'existe que si la règle déborde (${thin.scrollWidth} px de contenu pour ${thin.width} px de cadre)`);
+check(thin.rest === '0', 'au repos le repère est invisible (opacité 0)');
+await frame.locator('main').hover();
+await page.waitForTimeout(400);
+check(thin.hidden || Number(await frame.evaluate(() => getComputedStyle(document.querySelector('#cp-thumb')).opacity)) > 0.2, 'au survol le repère apparaît (fin et transparent)');
+if (thin.overflow) {
+  const frameBox = await (await frame.frameElement()).boundingBox();
+  await page.mouse.move(frameBox.x + 200, frameBox.y + frameBox.height - 8);
+  await page.mouse.wheel(0, 150);
+  await page.waitForTimeout(300);
+  check(await frame.evaluate(() => document.querySelector('.cp-groups').scrollLeft) > 0, 'la molette fait défiler la règle (sans barre à saisir)');
+  await frame.evaluate(() => { document.querySelector('.cp-groups').scrollLeft = 0; });
+}
 const bandHeight = Math.round((await (await frame.frameElement()).boundingBox()).height);
 check(bandHeight <= 30 && (await clipped()).length === 0, `un bandeau fin d'une seule ligne : ${bandHeight} px de haut, rien de coupé`);
 await page.screenshot({ path: join(SHOTS, `collapse-0-depart-${LANG}-${SCHEME}.png`) });
@@ -193,21 +214,21 @@ await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').fill('Cofinancement');
 check(await frame.locator('#cp-create').isEnabled(), '« ✓ » s’active avec le nom');
 await frame.locator('#cp-create').click();
-await frame.locator('#cp-ask:not([hidden])').waitFor({ timeout: 5000 });
-check(await frame.evaluate(() => document.activeElement?.id === 'cp-ask-yes'), 'la question des tables a le focus sur « Créer les tables »');
-check((await clipped()).length === 0, 'la question des tables tient dans la ligne');
+await frame.locator('dialog[open]').waitFor({ timeout: 5000 });
+check(await frame.evaluate(() => document.activeElement?.value === 'yes'), 'la question de la table a le focus sur « Créer la table »');
+check((await clipped()).length === 0, 'la question de la table tient dans la ligne');
 await page.screenshot({ path: join(SHOTS, `collapse-2-question-${LANG}-${SCHEME}.png`) });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(800);
 const refused = await meta();
-check(refused.state === null && refused.groups === null, 'Échap : aucune table créée');
+check(refused.groups === null, 'Échap : aucune table créée');
 check(await frame.locator('.cp-name').inputValue() === 'Cofinancement', 'le refus garde le nom tapé (rien à ressaisir)');
 await frame.locator('#cp-create').click();
-await frame.locator('#cp-ask-yes').click();
+await frame.locator('dialog button[value=yes]').click();
 await frame.waitForFunction(() => document.querySelector('.cp-group') !== null, null, { timeout: 15000 });
 const created = await meta();
-check(created.groups?.length === 1 && created.groups[0] === 'Cofinancement' && created.state === 0, 'les deux tables sont créées, une ligne de groupe');
-check(created.pages === before.pages, `les tables du widget n’ajoutent aucune page (${before.pages} → ${created.pages})`);
+check(created.groups?.length === 1 && created.groups[0] === 'Cofinancement' && !created.tables.includes('CollapsePlus_State'), 'une seule table créée, une ligne de groupe');
+check(created.pages === before.pages, `la table du widget n’ajoute aucune page (${before.pages} → ${created.pages})`);
 
 // 2. Créer « 2029 » : la question ne revient pas ; Entrée dans le nom valide.
 await frame.locator('#cp-new').click();
@@ -221,7 +242,7 @@ await frame.locator('#cp-next').click();
 await frame.locator('.cp-name').fill('2029');
 await page.keyboard.press('Enter');
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
-check(await frame.locator('#cp-ask:not([hidden])').count() === 0, 'la question des tables ne revient pas une fois les tables créées');
+check(await frame.locator('dialog[open]').count() === 0, 'la question ne revient pas une fois la table créée');
 await page.waitForTimeout(500);
 await checkAlignment('départ (une colonne élargie à 173 px)', [['Cofinancement', 'cofinancement', 'Cofinanceur_P'], ['2029', '2029_M10_Fonct', '2029_M30_Pers']]);
 check(JSON.stringify(await headers()) === JSON.stringify(headersBefore), 'créer des groupes ne change pas la grille');
@@ -262,7 +283,7 @@ const collapsed = await meta();
 const headersCollapsed = await headers();
 check(!headersCollapsed.some(h => h.startsWith('2029_')), 'replié : la grille de Grist ne montre plus les colonnes 2029');
 check(headersCollapsed.includes('Cofinanceur_1') && headersCollapsed.includes('Convention_d'), 'replié : les autres colonnes restent');
-check(collapsed.state === 3, `replié : 3 lignes dans CollapsePlus_State (${collapsed.state})`);
+check(collapsed.hidden['2029'] === 3, `replié : la ligne du groupe garde ses 3 colonnes (${collapsed.hidden['2029']})`);
 await checkAlignment('2029 replié', [['Cofinancement', 'cofinancement', 'Cofinanceur_P'], ['2029', null, null, 'Convention_d']]);
 await page.screenshot({ path: join(SHOTS, `collapse-4-replie-${LANG}-${SCHEME}.png`) });
 
@@ -274,7 +295,7 @@ const expanded = await meta();
 check(JSON.stringify(await headers()) === JSON.stringify(headersBefore), 'déplié : la grille montre les mêmes en-têtes dans le même ordre');
 const back = expanded.fields.find(f => f.label === '2029_M20_Inv');
 check(back.width === 173 && JSON.parse(back.options || '{}').alignment === 'center', `déplié : largeur (${back.width}) et options de champ (${back.options}) reviennent`);
-check(expanded.state === 0, 'déplié : CollapsePlus_State vide');
+check(expanded.hidden['2029'] === 0, 'déplié : plus rien de gardé dans la ligne du groupe');
 await checkAlignment('déplié', [['2029', '2029_M10_Fonct', '2029_M30_Pers']]);
 
 // 5. Tout replier puis tout déplier, au clavier : deux « + » voisins ne se recouvrent pas.
@@ -292,9 +313,7 @@ await frame.locator('#cp-all').focus();
 await page.keyboard.press('Enter');
 await waitOpen('2029', true);
 await waitOpen('Cofinancement', true);
-await page.waitForTimeout(800);
-const headersAll = await headers();
-check(JSON.stringify(headersAll) === JSON.stringify(headersBefore), `Tout déplier : la grille revient à l’identique${JSON.stringify(headersAll) === JSON.stringify(headersBefore) ? '' : ' : ' + headersAll.join(', ')}`);
+sameAsBefore(await settled(), 'Tout déplier : la grille revient à l’identique');
 
 // 6. Deux groupes voisins repliés, dépliés un par un dans l'ordre inverse : l'ordre d'origine revient.
 const toggle = async (label, open) => { await groupBtn(label).click(); await waitOpen(label, open); };
@@ -302,9 +321,7 @@ await toggle('2029', false);
 await toggle('Cofinancement', false);
 await toggle('Cofinancement', true);
 await toggle('2029', true);
-await page.waitForTimeout(800);
-const oneByOne = await headers();
-check(JSON.stringify(oneByOne) === JSON.stringify(headersBefore), `deux groupes voisins dépliés un par un : même ordre${JSON.stringify(oneByOne) === JSON.stringify(headersBefore) ? '' : ' : ' + oneByOne.join(', ')}`);
+sameAsBefore(await settled(), 'deux groupes voisins dépliés un par un : même ordre');
 
 // 7. Rechargement du cadre (Grist le fait à chaque changement d'accès) : groupes et état replié relus depuis le document.
 await toggle('2029', false);
@@ -320,7 +337,7 @@ await frame.locator('.cp-closed .cp-del').click();
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 1, null, { timeout: 15000 });
 await page.waitForTimeout(800);
 const deleted = await meta();
-check(JSON.stringify(await headers()) === JSON.stringify(headersBefore) && deleted.state === 0 && deleted.groups.length === 1, 'supprimer « 2029 » replié : ses colonnes reviennent, la ligne de groupe part');
+check(JSON.stringify(await headers()) === JSON.stringify(headersBefore) && deleted.groups.length === 1, 'supprimer « 2029 » replié : ses colonnes reviennent, la ligne de groupe part');
 
 // 9. Échap pendant la création annule sans rien écrire.
 await frame.locator('#cp-new').click();
