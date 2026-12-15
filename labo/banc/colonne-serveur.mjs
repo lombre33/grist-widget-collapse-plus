@@ -61,19 +61,22 @@ const resize = async (page, by) => {
   await browser.close();
 }
 
-// 2. La raison écrite en clair, avec un navigateur qui se présente comme Firefox.
+// 2. Avec un navigateur qui se présente comme Firefox (le vrai Firefox : firefox-serveur.mjs) : la règle bouge seule, un clic amène la grille.
 {
   const { browser, page, frame, box, wait } = await open({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0' });
   await wheel(page, box.x + 500, box.y + box.h / 2, 6);
   await wait(1200);
   const grid = (await state(page)).left;
   const seen = await ruler(frame);
-  check(grid === 0 && /Collapse\+ \d+ : ce navigateur attend un clic/.test(seen.notice), `sans clic, la grille ne suit pas (${grid}) et le widget l'écrit : « ${seen.notice} »`);
-  await page.mouse.click(box.x + 1000, box.y + box.h / 2); // un clic sur un endroit vide de la règle : il ne fait rien d'autre qu'activer le cadre
+  check(grid === 0 && /^Firefox : un clic/.test(seen.notice), `sans clic, la grille ne suit pas (${grid}) et le widget dit quoi faire : « ${seen.notice} »`);
+  await page.mouse.click(box.x + box.w - 150, box.y + box.h / 2); // un clic sur un endroit vide de la règle
+  await wait(1800);
+  const joined = { grid: (await state(page)).left, ...(await ruler(frame)) };
+  check(joined.grid === joined.left && joined.grid > 0 && !joined.notice, `un clic dans la règle : la grille la rejoint (grille ${joined.grid}, règle ${joined.left}), le message s'efface`);
   await wheel(page, box.x + 500, box.y + box.h / 2, 2);
   await wait(1800);
   const then = { grid: (await state(page)).left, ruler: (await ruler(frame)).left };
-  check(then.grid === then.ruler && then.grid > 0, `après un clic dans le widget, la grille suit (grille ${then.grid}, règle ${then.ruler})`);
+  check(then.grid === then.ruler && then.grid > joined.grid, `molette juste après ce clic : la grille suit seule (grille ${then.grid}, règle ${then.ruler})`);
   await browser.close();
 }
 process.stdout.write(`\n${passed} vérifications passées, ${failed.length} ratée(s)${failed.length ? ' :\n  - ' + failed.join('\n  - ') : ''}\n`);
