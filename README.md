@@ -4,7 +4,7 @@
 
 Un petit widget d'une seule ligne, posé au-dessus d'une vue table. Vous regroupez des colonnes, un clic sur « − » les range, un clic sur « + » les remet exactement comme elles étaient.
 
-![Créer un groupe, le replier, le déplier](docs/collapse-plus.gif)
+![Replier et déplier des groupes de colonnes, un par un ou tous d'un coup](docs/collapse-plus.gif)
 
 *English summary at the [bottom](#english).*
 
@@ -22,9 +22,7 @@ Une table aux nombreuses colonnes, avec des familles entières (les colonnes de 
 | ![Deux groupes ouverts au-dessus de la vue table](docs/ouvert.png) | ![Les deux groupes repliés : les colonnes ont quitté la vue](docs/replie.png) |
 
 <details>
-<summary>Voir aussi : la création d'un groupe, et le mode sombre</summary>
-
-![Création d'un groupe : une case par colonne, Maj + clic pour une plage](docs/creation.png)
+<summary>Voir aussi : le mode sombre</summary>
 
 ![Groupes ouverts, mode sombre](docs/ouvert-sombre.png)
 
@@ -32,9 +30,13 @@ Une table aux nombreuses colonnes, avec des familles entières (les colonnes de 
 
 ## Installation et configuration
 
-1. Sur la page de votre table : **Ajouter** › **Ajouter un widget à la page** › **Personnalisé**, choisissez la même table.
-2. Dans le panneau de droite : **URL personnalisée** `https://lombre33.github.io/grist-widget-collapse-plus/`.
-3. **Accès : accès complet au document.** C'est indispensable : replier un groupe, c'est retirer des champs de la vue voisine, et Grist ne le permet qu'avec cet accès. Sans lui, le widget vous l'explique et vous dit où le donner.
+![L'installation, de « Add widget to page » à la barre au-dessus de la vue table](docs/installation.gif)
+
+*Ci-dessus, dans un Grist en anglais : l'adresse du widget, l'accès complet, puis la section réduite en barre.*
+
+1. Sur la page de votre table : **Ajouter** › **Ajouter un widget à la page** (*Add widget to page*) › **Personnalisé** (*Custom*), choisissez la même table, puis **Ajouter à la page**.
+2. Dans la galerie : **URL personnalisée** (*Custom URL*), collez `https://lombre33.github.io/grist-widget-collapse-plus/`, puis confirmez l'avertissement de Grist sur les widgets inconnus.
+3. **Accès : accès complet au document** (*Full document access*), dans le panneau de droite. C'est indispensable : replier un groupe, c'est retirer des champs de la vue voisine, et Grist ne le permet qu'avec cet accès. Sans lui, le widget vous l'explique et vous dit où le donner.
 4. Réduisez la hauteur de la section du widget à **environ 28 px** et glissez-la au-dessus de la vue table.
 
 Vous préférez ne rien héberger ? Le widget tient en deux fichiers et se colle dans le **constructeur de widget** de Grist : voir [plus bas](#dans-le-constructeur-de-widget-de-grist).
@@ -42,6 +44,7 @@ Vous préférez ne rien héberger ? Le widget tient en deux fichiers et se colle
 ## Utilisation
 
 - **Créer un groupe** : le « + » en pointillés dans le coin, à gauche. Cochez les colonnes (Maj + clic pour une plage), puis « → », tapez le nom dans le filet du futur groupe, Entrée. Échap revient en arrière, puis annule. Une colonne ne peut être que dans un groupe.
+  ![Création d'un groupe : une case par colonne, Maj + clic pour une plage](docs/creation.png)
 - **Replier / déplier** : le « − » ou le « + » d'un groupe. Un groupe replié devient un « + » à l'endroit où ses colonnes étaient.
 - **Tout replier / tout déplier** : le « − » (ou « + ») du coin.
 - **Supprimer un groupe** : le × qui apparaît quand on le survole (un groupe replié est d'abord déplié : aucune colonne perdue).
@@ -82,7 +85,7 @@ Rien ne quitte le document : aucune requête vers un autre site, aucun stockage 
 ## Pour les curieux
 
 - **Tests** : `npm test` (le calcul de la règle et des gardes de code, sans navigateur).
-- **Labo « vrai Grist »** : `grist-static` dans Chromium, à la vraie souris et au vrai clavier. Il mesure l'alignement des filets sur les en-têtes de la vraie grille (à 2 px près), le suivi d'un redimensionnement à la main, le repli et le dépli à l'identique, la migration d'un ancien document, le défilement de la règle et la console sans erreur.
+- **Labo « vrai Grist »** : `grist-static` dans Chromium, à la vraie souris et au vrai clavier. Les animations ci-dessus en viennent aussi. Il mesure l'alignement des filets sur les en-têtes de la vraie grille (à 2 px près), le suivi d'un redimensionnement à la main, le repli et le dépli à l'identique, la migration d'un ancien document, le défilement de la règle et la console sans erreur.
 
   ```bash
   cd labo
@@ -90,7 +93,7 @@ Rien ne quitte le document : aucune requête vers un autre site, aucun stockage 
   node lab-server.mjs &       # Grist sur 8910, le widget sur 8911
   node run-collapse.mjs       # les vérifications (LAB_LANG=fr|en, LAB_SCHEME=light|dark)
   node run-migration.mjs      # un document de l'ancienne version
-  node capture-readme.mjs     # refait les images de ce README (ffmpeg requis)
+  node capture-readme.mjs     # refait les images et animations de ce README (ffmpeg requis)
   ```
 - Licence : GPL-3.0.
 
