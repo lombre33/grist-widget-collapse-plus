@@ -137,11 +137,13 @@ async function load() {
   const section = grid?.id;
   const own = customs.find(custom => custom.parentId === grid?.parentId); // notre propre section, sur la même page
   const labels = new Map(rows(columns).map(column => [column.id, column.label]));
+  const meta = new Map(rows(columns).map(column => [column.id, column]));
   const saved = hasTable ? rows(await fetchTable(GROUPS)) : [];
   const groups = saved.filter(row => row.Section === section)
     .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden), jump: parseNote(row.Jump) }));
   const shown = rows(fields).filter(field => field.parentId === section && labels.has(field.colRef))
-    .map(field => ({ colRef: field.colRef, label: labels.get(field.colRef), pos: field.parentPos, width: field.width, options: field.widgetOptions, fieldId: field.id }));
+    .map(field => ({ colRef: field.colRef, label: labels.get(field.colRef), pos: field.parentPos, width: field.width, options: field.widgetOptions, fieldId: field.id,
+      colId: meta.get(field.colRef).colId, computed: Boolean(meta.get(field.colRef).formula) })); // calculée : formule, ou valeur posée par une formule de déclenchement
   // Un champ replié que la personne a remis elle-même dans la vue n'est plus « replié ».
   const hidden = groups.flatMap(group => group.hidden).filter(h => !shown.some(field => field.colRef === h.col))
     .map(h => ({ colRef: h.col, pos: h.pos, hidden: true }));
@@ -209,10 +211,12 @@ const at = (element, left, width) => {
   return element;
 };
 const locked = () => busy || readonly;
-// Largeur de la barre de défilement verticale de ce navigateur (0 si elle se superpose, comme sur Mac) : la grille d'un tableau long la porte et y perd cette largeur,
-// donc finit plus loin. Le widget ne sait pas si la grille en a une : un peu de blanc en fin de règle vaut mieux que des dernières colonnes hors d'atteinte.
+// Largeur de la barre de défilement verticale de la grille, qui y perd cette largeur quand le tableau est long. Chrome, Edge et Safari : Grist la
+// dessine lui-même, 12 px (`--scroll-bar-width`, mesuré). Firefox : celle du système, mesurée ici (0 si elle se superpose). Le widget ne sait pas si
+// la grille en a une : un peu de blanc en fin de règle vaut mieux que des dernières colonnes hors d'atteinte.
 let scrollbar;
 const scrollbarWidth = () => {
+  if (scrollbar === undefined && CSS.supports('selector(::-webkit-scrollbar)')) scrollbar = 12;
   if (scrollbar === undefined) {
     const probe = node('div');
     probe.style.cssText = 'position: absolute; width: 60px; height: 60px; overflow: scroll; visibility: hidden';
@@ -408,11 +412,54 @@ async function resume() {
   notice.textContent = text('jumpOff');
   await refresh();
 }
-grist.onRecord(record => { // la première ligne reçue rend le saut possible : les viseurs apparaissent
-  const first = !cursorRow;
-  cursorRow = record?.id || cursorRow;
-  if (first && cursorRow && doc) render();
-});
+// Recalage à la saisie (PROTOTYPE). Grist ne dit au widget ni où la grille a défilé ni la colonne de son curseur : seulement la ligne (mesuré :
+// labo/banc/cellule-serveur.mjs). Le seul moment où une colonne arrive, c'est quand la personne ÉCRIT dans une cellule. Le widget garde les deux
+// dernières lignes du curseur telles qu'il les a vues, les relit quand Grist annonce un changement de données, et sait ainsi quelle colonne vient
+// d'être modifiée : elle était donc à l'écran. Il applique alors à la règle la règle de défilement de Grist (au plus court, voir « jump »). C'est
+// juste si la personne est arrivée là au clavier depuis une règle calée ; si elle a défilé à la souris, la colonne revient sous la règle, à un
+// écran près. La grille, elle, ne bouge pas : un saut à ce moment-là déplacerait le curseur en pleine saisie.
+const RECORD = { includeColumns: 'normal', expandRefs: false, keepEncoded: true };
+const seen = new Map(); // ligne → ses valeurs, pour les deux dernières lignes du curseur
+let watching = Promise.resolve(); // un message de Grist à la fois
+const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+
+async function watch({ tableId, rowId, dataChange }) {
+  if (!tableId) return;
+  const written = []; // { colId, stayed } : `stayed` si la ligne modifiée porte encore le curseur (Tab), pas si le curseur est descendu (Entrée)
+  if (dataChange) {
+    for (const [id, before] of seen) {
+      const now = await grist.docApi.fetchSelectedRecord(id, RECORD);
+      written.push(...Object.keys(now).filter(colId => differs(now[colId], before[colId])).map(colId => ({ colId, stayed: id === rowId })));
+      seen.set(id, now);
+    }
+  }
+  if (typeof rowId === 'number') { // pas la ligne d'ajout (« new »)
+    const first = !cursorRow;
+    cursorRow = rowId;
+    if (first && doc) render(); // la première ligne reçue rend le saut possible : les viseurs apparaissent
+    const values = seen.get(rowId) || await grist.docApi.fetchSelectedRecord(rowId, RECORD);
+    seen.delete(rowId);
+    seen.set(rowId, values); // la plus récente en dernier
+    if (seen.size > 2) seen.delete(seen.keys().next().value);
+  }
+  if (written.length && doc?.section && !draft) snap(written);
+}
+grist.on('message', message => { watching = watching.then(() => watch(message)).catch(() => {}); });
+
+// La règle de Grist, appliquée à la règle : une colonne à gauche de l'écran vient au bord gauche, une colonne à droite vient au bord droit, une
+// colonne déjà à l'écran ne fait rien bouger. La largeur visible de la grille est celle du cadre, moins la barre verticale (supposée présente).
+function snap(written) {
+  const cells = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
+  const hits = written.map(({ colId, stayed }) => ({ stayed, index: cells.findIndex(cell => cell.colId === colId && !cell.computed) })).filter(hit => hit.index >= 0);
+  if (!hits.length) return;
+  const { index, stayed } = hits.reduce((first, hit) => (hit.index < first.index ? hit : first));
+  const width = gutter.offsetWidth + ruler.clientWidth - scrollbarWidth();
+  let left = ruler.scrollLeft;
+  for (const cell of [cells[index], stayed && cells[index + 1]]) { // après Tab, le curseur est sur la colonne suivante : Grist la montre aussi
+    if (cell) left = Math.min(Math.max(left, cell.left + cell.width - width), cell.left - ROW_NUMBERS);
+  }
+  ruler.scrollLeft = left;
+}
 
 function render() {
   gutter.style.width = `${ROW_NUMBERS}px`;
