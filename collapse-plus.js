@@ -26,6 +26,12 @@ const MESSAGES = {
     failed: 'Grist a refusé le changement : {error}',
     goTo: 'Amener la grille sur « {label} »',
     jumpOff: 'Le saut vers la grille est coupé : l’adresse de cette page n’est plus celle que le widget connaît (document renommé ?).',
+    jumpReady: 'saut vers la grille prêt',
+    jumpReadonly: 'lecture seule, pas de saut vers la grille',
+    jumpNoGroup: 'le saut vers la grille attend un premier groupe',
+    jumpNoDoc: 'pas de saut vers la grille : la colonne Doc de la table CollapsePlus_Groups est absente ou vide',
+    jumpNoAddress: 'pas de saut vers la grille : adresse du document non reconnue',
+    jumpNoRow: 'pas de saut vers la grille : ligne du curseur inconnue',
   },
   en: {
     noAccess: 'Full document access required: right panel › Custom widget › Access.',
@@ -50,8 +56,15 @@ const MESSAGES = {
     failed: 'Grist refused the change: {error}',
     goTo: 'Bring the grid to “{label}”',
     jumpOff: 'Jumping to the grid is off: this page address is no longer the one the widget knows (document renamed?).',
+    jumpReady: 'jump to the grid ready',
+    jumpReadonly: 'read-only, no jump to the grid',
+    jumpNoGroup: 'jumping to the grid waits for a first group',
+    jumpNoDoc: 'no jump to the grid: the Doc column of the CollapsePlus_Groups table is missing or empty',
+    jumpNoAddress: 'no jump to the grid: document address not recognised',
+    jumpNoRow: 'no jump to the grid: cursor row unknown',
   },
 };
+const VERSION = 13; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -373,6 +386,13 @@ async function findAddress() {
   address = tail && doc.view ? `${home}/${tail}/p/${doc.view}` : '';
 }
 const canJump = () => Boolean(address && cursorRow && doc.section && doc.groups.length) && noted().off !== address;
+// Pourquoi le saut est offert ou non : dit dans l'info-bulle de la règle, avec la version du script (pour savoir d'un survol ce qui tourne chez quelqu'un).
+let broken = ''; // la migration a été refusée par Grist : son message
+const jumpState = () => {
+  if (broken) return text('failed', { error: broken });
+  const state = readonly ? 'jumpReadonly' : !doc.groups.length ? 'jumpNoGroup' : !doc.docUrl ? 'jumpNoDoc' : !address ? 'jumpNoAddress' : !cursorRow ? 'jumpNoRow' : noted().off === address ? 'jumpOff' : 'jumpReady';
+  return text(state);
+};
 
 // Grist ne fait défiler que si son curseur change de colonne, et « au plus court » : une colonne visée depuis la gauche s'arrête au bord droit. Trois
 // sauts, la première colonne, la dernière, puis la cible : où que soient le curseur et la grille, la cible arrive par la droite, donc au bord gauche,
@@ -463,6 +483,7 @@ function snap(written) {
 
 function render() {
   gutter.style.width = `${ROW_NUMBERS}px`;
+  ruler.title = `Collapse+ ${VERSION} · ${jumpState()}`;
   if (!doc.section) {
     gutter.replaceChildren();
     ruler.textContent = text('noTable');
@@ -554,6 +575,7 @@ const start = async () => {
   try {
     if (!readonly) await migrate();
   } catch (error) {
+    broken = error.message;
     notice.textContent = text('failed', { error: error.message });
   }
   await refresh();
