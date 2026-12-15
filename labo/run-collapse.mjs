@@ -17,7 +17,8 @@ const check = (ok, what) => { checks.push({ ok: Boolean(ok), what }); process.st
 const errors = [];
 
 await mkdir(SHOTS, { recursive: true });
-const browser = await chromium.launch({ args: ['--no-sandbox', '--font-render-hinting=none'] });
+// Playwright cache les barres de défilement en mode sans écran : on les remet, comme chez la personne (celle de la règle ne doit pas cacher les boutons).
+const browser = await chromium.launch({ args: ['--no-sandbox', '--font-render-hinting=none'], ignoreDefaultArgs: ['--hide-scrollbars'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: SCHEME });
 const page = await context.newPage();
 // Le script d'API des widgets : celui de grist-static, enveloppé dans un eval(…) comme celui de docs.getgrist.com (faits vérifiés 27 de GFS).
@@ -149,6 +150,12 @@ await page.waitForTimeout(500);
 const before = await meta();
 const headersBefore = await headers();
 await page.waitForTimeout(4500); // la relecture du widget (4 s) voit la nouvelle largeur
+const scrollbarTop = await frame.evaluate(() => {
+  const scroller = document.querySelector('.cp-groups');
+  const ruler = document.querySelector('.cp-ruler').getBoundingClientRect();
+  return { bar: scroller.offsetHeight - scroller.clientHeight, rulerTop: ruler.top, rulerBottom: ruler.bottom, height: window.innerHeight };
+});
+check(scrollbarTop.bar > 0 && scrollbarTop.bar <= 12 && scrollbarTop.rulerTop >= scrollbarTop.bar - 1 && scrollbarTop.rulerBottom <= scrollbarTop.height + 1, `la barre de défilement de la règle est en haut (${scrollbarTop.bar} px), au-dessus des boutons qui restent entiers`);
 const bandHeight = Math.round((await (await frame.frameElement()).boundingBox()).height);
 check(bandHeight <= 30 && (await clipped()).length === 0, `un bandeau fin d'une seule ligne : ${bandHeight} px de haut, rien de coupé`);
 await page.screenshot({ path: join(SHOTS, `collapse-0-depart-${LANG}-${SCHEME}.png`) });
