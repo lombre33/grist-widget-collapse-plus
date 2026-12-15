@@ -64,7 +64,7 @@ const MESSAGES = {
     jumpNoRow: 'no jump to the grid: cursor row unknown',
   },
 };
-const VERSION = 13; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
+const VERSION = 14; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -409,9 +409,12 @@ async function jump(cell) {
 }
 
 // La grille suit la règle : au relâché d'un glissé, ou après la molette, elle va à la colonne la plus proche du bord gauche de la règle (qui s'y cale).
-// Pas avant un premier clic dans le widget : Firefox (144 et suivants) demande alors à la personne si elle autorise le cadre à changer l'adresse.
+// La molette suffit, sans aucun clic dans le widget : Chrome laisse un cadre d'un autre site mener la page vers une adresse du site de la page, même
+// sans geste (mesuré, bloqueur de redirections actif : labo/banc/deux-sites-serveur.mjs et sans-clic-serveur.mjs). Sauf sous Firefox (144 et suivants),
+// qui demanderait alors à la personne si elle autorise le cadre à changer l'adresse : chez lui, pas avant un premier clic dans le widget.
 function follow() {
-  if (draft || !canJump() || navigator.userActivation?.hasBeenActive === false) return;
+  const waitsForClick = navigator.userAgent.includes('Firefox/') && navigator.userActivation?.hasBeenActive === false;
+  if (draft || !canJump() || waitsForClick) return;
   const x = ruler.scrollLeft + ROW_NUMBERS;
   const shown = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
   jump(shown.reduce((best, cell) => (Math.abs(cell.left - x) < Math.abs(best.left - x) ? cell : best), shown[0]));

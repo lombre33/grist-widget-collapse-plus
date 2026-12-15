@@ -4,14 +4,23 @@
 import { chromium } from 'playwright';
 
 export const GRIST = process.env.GRIST_URL || 'http://127.0.0.1:8484';
-export const SITE = 'http://127.0.0.1:8911';
+export const SITE = process.env.WIDGET_URL || 'http://127.0.0.1:8911';
+// Le banc « deux sites » : Grist et le widget sous deux noms de sites différents (comme en vrai : gouv.fr et github.io), tous deux servis par cette
+// machine. BANC_HOTES=grist.example.com,widget.example.org fait répondre 127.0.0.1 à ces noms, dans le navigateur seulement. BANC_CHROME : un autre
+// navigateur que celui de Playwright. BANC_BLOQUEUR=1 : le bloqueur de fenêtres et de redirections reste actif (Playwright le coupe d'office).
+const HOSTS = (process.env.BANC_HOTES || '').split(',').filter(Boolean);
+const LOCAL = HOSTS.length ? `http://127.0.0.1:${new URL(GRIST).port}` : GRIST; // pour Node, qui ne connaît pas ces noms
 export const PANE = '.gridview_data_scroll';
 
 export async function openServer({ widget = `${SITE}/labo/banc/sonde.html`, columns = 60, rows = 40, width = 1280, height = 800, name = `Essai défilement ${Date.now() % 100000}`, access = 'full', link = true, video = '' } = {}) {
-  const status = await fetch(`${GRIST}/status`).catch(() => null);
+  const status = await fetch(`${LOCAL}/status`).catch(() => null);
   if (!status?.ok) { process.stderr.write(`Le serveur Grist ne répond pas sur ${GRIST} : lancer « bash vrai-serveur.sh ».\n`); process.exit(2); }
-  const api = await (await fetch(`${GRIST}/grist-plugin-api.js`)).text();
-  const browser = await chromium.launch({ args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] });
+  const api = await (await fetch(`${LOCAL}/grist-plugin-api.js`)).text();
+  const browser = await chromium.launch({
+    args: ['--no-sandbox', ...(HOSTS.length ? [`--host-resolver-rules=${HOSTS.map(host => `MAP ${host} 127.0.0.1`).join(', ')}`, `--proxy-bypass-list=${HOSTS.join(';')}`] : [])],
+    ignoreDefaultArgs: ['--hide-scrollbars', ...(process.env.BANC_BLOQUEUR ? ['--disable-popup-blocking'] : [])],
+    ...(process.env.BANC_CHROME ? { executablePath: process.env.BANC_CHROME } : {}), headless: !process.env.BANC_ECRAN,
+  });
   const context = await browser.newContext({ viewport: { width, height }, ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}) });
   // Le cloud n'atteint pas docs.getgrist.com : le script de l'API des widgets vient du serveur local.
   await context.route(/^https:\/\/docs\.getgrist\.com\/grist-plugin-api\.js/, route => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', headers: { 'Access-Control-Allow-Origin': '*' }, body: `var grist;\neval(${JSON.stringify(api)});` }));
@@ -57,9 +66,10 @@ export async function openServer({ widget = `${SITE}/labo/banc/sonde.html`, colu
     await page.getByRole('button', { name: 'Confirm' }).click();
     await page.waitForTimeout(1500);
     if (access === 'full') {
-      await page.locator('.test-right-opener').click().catch(() => {});
+      const level = page.locator('.test-right-panel').getByText('No document access', { exact: true }).first();
+      if (!await level.isVisible().catch(() => false)) await page.locator('.test-right-opener').click().catch(() => {}); // sur un Grist tout neuf, le panneau est déjà ouvert
       await page.waitForTimeout(800);
-      await page.locator('.test-right-panel').getByText('No document access', { exact: true }).first().click();
+      await level.click();
       await page.waitForTimeout(400);
       await page.getByText('Full document access', { exact: true }).last().click();
       await page.waitForTimeout(800);
