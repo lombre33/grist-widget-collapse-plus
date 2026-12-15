@@ -31,11 +31,12 @@ await wait(5500);
 widget = await ready();
 const after = await columns();
 check(after.includes('Doc') && after.includes('Jump'), `après ouverture : les colonnes Doc et Jump sont ajoutées (${after.join(', ')})`);
-const known = await widget.evaluate(() => ({ cp: document.body.dataset.cp, notice: document.querySelector('#cp-status').textContent, address, cursorRow, can: canJump(), docUrl: doc.docUrl, own: doc.own, linked: doc.linked, groups: doc.groups.length, viseurs: [...document.querySelectorAll('.cp-go')].filter(b => !b.hidden).length }));
+const known = await widget.evaluate(() => ({ bulle: document.querySelector('#cp-groups').title, cp: document.body.dataset.cp, notice: document.querySelector('#cp-status').textContent, address, cursorRow, can: canJump(), docUrl: doc.docUrl, own: doc.own, linked: doc.linked, groups: doc.groups.length, viseurs: [...document.querySelectorAll('.cp-go')].filter(b => !b.hidden).length }));
 process.stdout.write(`    ${JSON.stringify(known)}\n`);
 check(known.notice === '', `aucun message d'erreur dans le widget (« ${known.notice} »)`);
 check(known.address === page.url(), `adresse reconstruite = adresse de la page (${known.address} / ${page.url()})`);
 check(known.can && known.viseurs === 2, `le saut est prêt, ${known.viseurs} viseurs affichés`);
+check(/^Collapse\+ \d+ · saut vers la grille prêt$/.test(known.bulle), `l'info-bulle de la règle dit la version et l'état du saut (« ${known.bulle} »)`);
 
 const before = await state(page);
 const box = await page.evaluate(site => { const r = [...document.querySelectorAll('iframe')].find(f => f.src.startsWith(site)).getBoundingClientRect(); return { x: r.left, y: r.top }; }, SITE);

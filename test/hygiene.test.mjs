@@ -31,3 +31,9 @@ test('le script se colle tel quel dans le constructeur de widget : ni import ni 
 test('aucun gestionnaire on… ne renvoie un booléen (return false annule la frappe, le clic…)', () => {
   assert.doesNotMatch(sources[1][1], /\bon[a-z]+\s*[:=]\s*(?:\w+|\([^)]*\))\s*=>\s*[^{\n]*(?:&&|\|\|)/);
 });
+
+test('le numéro de version du script est le même dans index.html et dans collapse-plus.js', () => {
+  const page = readFileSync('index.html', 'utf8').match(/collapse-plus\.js\?v=(\d+)/)[1];
+  const script = readFileSync('collapse-plus.js', 'utf8').match(/const VERSION = (\d+);/)[1];
+  assert.equal(page, script, 'augmenter les deux à chaque changement du script : sinon le navigateur garde l’ancien');
+});
