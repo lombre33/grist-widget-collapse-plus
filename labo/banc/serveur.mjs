@@ -12,7 +12,7 @@ const HOSTS = (process.env.BANC_HOTES || '').split(',').filter(Boolean);
 const LOCAL = HOSTS.length ? `http://127.0.0.1:${new URL(GRIST).port}` : GRIST; // pour Node, qui ne connaît pas ces noms
 export const PANE = '.gridview_data_scroll';
 
-export async function openServer({ widget = `${SITE}/labo/banc/sonde.html`, columns = 60, rows = 40, width = 1280, height = 800, name = `Essai défilement ${Date.now() % 100000}`, access = 'full', link = true, video = '' } = {}) {
+export async function openServer({ widget = `${SITE}/labo/banc/sonde.html`, columns = 60, rows = 40, width = 1280, height = 800, name = `Essai défilement ${Date.now() % 100000}`, access = 'full', link = true, video = '', userAgent } = {}) {
   const status = await fetch(`${LOCAL}/status`).catch(() => null);
   if (!status?.ok) { process.stderr.write(`Le serveur Grist ne répond pas sur ${GRIST} : lancer « bash vrai-serveur.sh ».\n`); process.exit(2); }
   const api = await (await fetch(`${LOCAL}/grist-plugin-api.js`)).text();
@@ -21,7 +21,7 @@ export async function openServer({ widget = `${SITE}/labo/banc/sonde.html`, colu
     ignoreDefaultArgs: ['--hide-scrollbars', ...(process.env.BANC_BLOQUEUR ? ['--disable-popup-blocking'] : [])],
     ...(process.env.BANC_CHROME ? { executablePath: process.env.BANC_CHROME } : {}), headless: !process.env.BANC_ECRAN,
   });
-  const context = await browser.newContext({ viewport: { width, height }, ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}) });
+  const context = await browser.newContext({ viewport: { width, height }, ...(userAgent ? { userAgent } : {}), ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}) });
   // Le cloud n'atteint pas docs.getgrist.com : le script de l'API des widgets vient du serveur local.
   await context.route(/^https:\/\/docs\.getgrist\.com\/grist-plugin-api\.js/, route => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', headers: { 'Access-Control-Allow-Origin': '*' }, body: `var grist;\neval(${JSON.stringify(api)});` }));
   await context.route(/^https:\/\/gristlabs\.github\.io\//, route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '[]' }));
