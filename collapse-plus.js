@@ -282,7 +282,7 @@ function nameStep({ cells }) {
   const input = node('input', {
     className: 'cp-name', placeholder: text('groupName'), ariaLabel: text('groupName'), maxLength: 60, value: draft.name, disabled: busy,
     oninput: () => { draft.name = input.value; document.querySelector('#cp-create').disabled = !draft.name.trim(); },
-    onkeydown: event => event.key === 'Enter' && create(),
+    onkeydown: event => { if (event.key === 'Enter') create(); }, // pas `… && create()` : un gestionnaire `on…` qui renvoie false annule la frappe
   });
   return { tools: [tool('cp-cancel', 'close', text('cancel'), () => goTo(null)), tool('cp-create', 'check', text('create'), create, !draft.name.trim())], parts: [summary, input], width: '100%', form: true };
 }

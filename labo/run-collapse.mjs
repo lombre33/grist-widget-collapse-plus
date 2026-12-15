@@ -192,7 +192,10 @@ check(await frame.locator('#cp-create').isDisabled(), '« ✓ » grisé tant qu�
 await page.keyboard.press('Escape');
 check(await frame.locator('.cp-pick:checked').count() === 4, 'Échap dans le nom : retour aux pastilles, colonnes toujours cochées');
 await frame.locator('#cp-next').click();
-await frame.locator('.cp-name').fill('Cofinancement');
+// À la vraie frappe, touche par touche (`fill` écrit dans le champ sans frapper : il n'aurait pas vu un champ qui refuse les touches).
+await frame.locator('.cp-name').click();
+await page.keyboard.type('Cofinancement', { delay: 20 });
+check(await frame.locator('.cp-name').inputValue() === 'Cofinancement', 'le nom se tape touche par touche, au clavier');
 check(await frame.locator('#cp-create').isEnabled(), '« ✓ » s’active avec le nom');
 await frame.locator('#cp-create').click();
 await frame.locator('dialog[open]').waitFor({ timeout: 5000 });
@@ -262,7 +265,7 @@ await page.keyboard.down('Shift');
 await pickBox('2029_M30_Pers').click();
 await page.keyboard.up('Shift');
 await frame.locator('#cp-next').click();
-await frame.locator('.cp-name').fill('2029');
+await page.keyboard.type('2029', { delay: 20 }); // le champ a déjà le focus : pas besoin de cliquer
 await page.keyboard.press('Enter');
 await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
 check(await frame.locator('dialog[open]').count() === 0, 'la question ne revient pas une fois la table créée');
@@ -449,7 +452,7 @@ await checkAlignment('1 500 lignes', [['Cofinancement', 'cofinancement', 'Cofina
   const seen = await frame.evaluate(() => { const r = document.activeElement.closest('.cp-chip').getBoundingClientRect(); const s = document.querySelector('.cp-groups').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5; });
   check(await frame.locator('.cp-pick:checked').count() === extra && seen, `Maj + clic sur une pastille lointaine : ${extra} colonnes cochées, la pastille cliquée reste visible`);
   await frame.locator('#cp-next').click();
-  await frame.locator('.cp-name').fill('Mois');
+  await page.keyboard.type('Mois', { delay: 20 });
   await noOverlap('table large, nom du groupe');
   await page.keyboard.press('Enter');
   await frame.waitForFunction(() => document.querySelectorAll('.cp-group').length === 2, null, { timeout: 15000 });
