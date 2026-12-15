@@ -32,7 +32,7 @@ const MESSAGES = {
     jumpNoDoc: 'pas de saut vers la grille : la colonne Doc de la table CollapsePlus_Groups est absente ou vide',
     jumpNoAddress: 'pas de saut vers la grille : adresse du document non reconnue',
     jumpNoRow: 'pas de saut vers la grille : ligne du curseur inconnue',
-    jumpClick: 'ce navigateur attend un clic dans le widget avant de laisser la grille suivre',
+    jumpClick: 'Firefox : un clic dans la règle amène la grille ici',
     jumpRefused: 'le navigateur a refusé de déplacer la grille (cliquer une fois dans le widget, puis réessayer)',
   },
   en: {
@@ -64,11 +64,11 @@ const MESSAGES = {
     jumpNoDoc: 'no jump to the grid: the Doc column of the CollapsePlus_Groups table is missing or empty',
     jumpNoAddress: 'no jump to the grid: document address not recognised',
     jumpNoRow: 'no jump to the grid: cursor row unknown',
-    jumpClick: 'this browser waits for a click in the widget before letting the grid follow',
+    jumpClick: 'Firefox: click in the ruler to bring the grid here',
     jumpRefused: 'the browser refused to move the grid (click once in the widget, then try again)',
   },
 };
-const VERSION = 15; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
+const VERSION = 16; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -400,6 +400,7 @@ const jumpState = () => (broken ? text('failed', { error: broken }) : text(jumpK
 // et la règle se pose au même endroit (mesuré : au pixel près).
 async function jump(cell) {
   if (!cell || !canJump()) return;
+  owe(false);
   let proving;
   if (!proven) {
     try { await note({ at: Date.now(), last: lastTry }); } catch { return; } // sans filet (document en lecture seule) : pas de saut
@@ -407,7 +408,10 @@ async function jump(cell) {
   }
   const shown = layout(doc.columns, doc.groups).cells.filter(other => !other.hidden);
   try {
-    for (const { colRef } of [shown[0], shown.at(-1), cell]) window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
+    for (const { colRef } of [shown[0], shown.at(-1), cell]) {
+      window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
+      await new Promise(done => setTimeout(done)); // un saut à la fois : de trois sauts lancés d'un même élan, Firefox ne garde que le premier (mesuré)
+    }
   } catch { // le navigateur refuse à ce cadre de changer l'adresse de la page : rien n'est prouvé, la règle reste où elle est, et la personne le lit
     clearTimeout(proving);
     note(null).catch(() => {});
@@ -429,12 +433,22 @@ function tell(reason) {
 
 // La grille suit la règle : au relâché d'un glissé, ou après la molette, elle va à la colonne la plus proche du bord gauche de la règle (qui s'y cale).
 // La molette suffit, sans aucun clic dans le widget : Chrome laisse un cadre d'un autre site mener la page vers une adresse du site de la page, même
-// sans geste (mesuré, bloqueur de redirections actif : labo/banc/deux-sites-serveur.mjs et sans-clic-serveur.mjs). Sauf sous Firefox (144 et suivants),
-// qui demanderait alors à la personne si elle autorise le cadre à changer l'adresse : chez lui, pas avant un premier clic dans le widget.
+// sans geste (mesuré, bloqueur de redirections actif : labo/banc/deux-sites-serveur.mjs et sans-clic-serveur.mjs).
+// Firefox (144 et suivants), lui, ne le permet que dans les cinq secondes qui suivent un clic ou une touche dans le widget, et affiche sinon une barre
+// « redirection bloquée » (mesuré dans Firefox 162 : labo/banc/firefox-serveur.mjs). Hors de ce délai le widget ne tente donc rien : la molette
+// déplace la règle seule, la grille lui est « due » (`owed`), et le prochain clic dans le widget l'amène.
+let owed = false;
+const mustClick = () => Number(navigator.userAgent.match(/Firefox\/(\d+)/)?.[1]) >= 144 && navigator.userActivation?.isActive === false;
+function owe(due) {
+  if (due) notice.textContent = text('jumpClick');
+  else if (owed) notice.textContent = '';
+  owed = due;
+}
+document.addEventListener('click', () => { if (owed) follow(); });
 function follow() {
   if (draft) return;
-  const waitsForClick = navigator.userAgent.includes('Firefox/') && navigator.userActivation?.hasBeenActive === false;
-  if (!canJump() || waitsForClick) { if (doc?.groups.length) tell(canJump() ? 'jumpClick' : jumpKey()); return; }
+  if (!canJump()) { if (doc?.groups.length) tell(jumpKey()); return; }
+  if (mustClick()) { owe(true); return; }
   const x = ruler.scrollLeft + ROW_NUMBERS;
   const shown = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
   jump(shown.reduce((best, cell) => (Math.abs(cell.left - x) < Math.abs(best.left - x) ? cell : best), shown[0]));
