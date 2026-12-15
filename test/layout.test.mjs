@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const noop = () => {};
 const never = () => new Promise(noop); // Grist ne répond jamais : le script démarre et reste en attente
 const context = vm.createContext({
-  URLSearchParams, document: { querySelector: () => ({ addEventListener: noop }), addEventListener: noop }, location: { search: '', pathname: '/' }, navigator: { language: 'fr' },
+  URLSearchParams, document: { querySelector: () => ({ addEventListener: noop }), addEventListener: noop }, location: { search: '', pathname: '/' }, window: { addEventListener: noop, parent: { postMessage: noop } }, navigator: { language: 'fr' },
   grist: { ready: noop, docApi: { fetchTable: never, listTables: never }, selectedTable: { getTableId: never } }, setTimeout: noop, setInterval: noop,
 });
 vm.runInContext(readFileSync(new URL('../collapse-plus.js', import.meta.url), 'utf8'), context);

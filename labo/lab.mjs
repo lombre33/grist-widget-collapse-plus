@@ -1,7 +1,8 @@
 // Ouvre un VRAI Grist (grist-static 0.1.6) dans Chromium, ajoute le widget à la page de la table Projets, lui donne l'accès complet et le réduit
 // en barre au-dessus de la vue table : le point de départ commun de run-collapse.mjs (les vérifications) et de capture-readme.mjs (les images).
 import { chromium } from 'playwright';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,12 +11,20 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 // `publicUrl` : l'adresse publiée du widget, tapée telle quelle dans Grist (les images du README la montrent) mais servie par les fichiers du dépôt.
 // `hooks` : { ready(page), before(locator), shot(ms) } pour les images ; appelés autour de chaque geste de la mise en place.
-export async function openLab({ lang = 'fr', scheme = 'light', scale = 1, width = 1280, height = 800, publicUrl = '', hooks = {}, check = () => {}, errors = [] } = {}) {
+export async function openLab({ lang = 'fr', scheme = 'light', scale = 1, width = 1280, height = 800, publicUrl = '', hooks = {}, check = () => {}, errors = [], hostScripts = [], extension = '', console: seen } = {}) {
   const widget = publicUrl || `http://127.0.0.1:8911/index.html?language=${lang}`;
   const origin = new URL(widget).origin;
   // Playwright cache les barres de défilement en mode sans écran : on les remet, comme chez la personne (celle de la règle ne doit pas cacher les boutons).
-  const browser = await chromium.launch({ args: ['--no-sandbox', '--font-render-hinting=none'], ignoreDefaultArgs: ['--hide-scrollbars'] });
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: scale });
+  const args = ['--no-sandbox', '--font-render-hinting=none'];
+  let browser, context;
+  if (extension) { // une VRAIE extension (script de contenu, monde isolé), comme celle qu'installerait la personne : seul Chromium « nouveau mode sans écran » les charge
+    context = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), 'collapse-lab-')), { channel: 'chromium', args: [...args, `--disable-extensions-except=${extension}`, `--load-extension=${extension}`], ignoreDefaultArgs: ['--hide-scrollbars'], viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: scale });
+    browser = { close: () => context.close() };
+  } else {
+    browser = await chromium.launch({ args, ignoreDefaultArgs: ['--hide-scrollbars'] });
+    context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: scale });
+  }
+  for (const path of hostScripts) await context.addInitScript({ path }); // un script utilisateur (Tampermonkey…) : il tourne dans la page de Grist, pas dans le widget
   const page = await context.newPage();
   // Le script d'API des widgets : celui de grist-static, enveloppé dans un eval(…) comme celui de docs.getgrist.com (faits vérifiés 27 de GFS).
   const pluginApi = await readFile(join(LAB, 'node_modules/grist-static/dist/grist-plugin-api.js'), 'utf8');
@@ -32,6 +41,7 @@ export async function openLab({ lang = 'fr', scheme = 'light', scale = 1, width 
       await route.fulfill({ status: 200, contentType: TYPES[file.slice(file.lastIndexOf('.'))] || 'text/plain', body: await readFile(join(LAB, '..', file)) });
     });
   }
+  page.on('console', m => { seen?.push(`${m.type()} ${m.location().url.slice(0, 40)} ${m.text().slice(0, 140)}`); });
   page.on('console', m => { if (m.type() === 'error' && m.location().url.startsWith(origin)) errors.push(m.text()); });
   const tap = async locator => { await hooks.before?.(locator); await locator.click(); await hooks.shot?.(); };
 

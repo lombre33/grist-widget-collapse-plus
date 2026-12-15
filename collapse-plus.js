@@ -309,6 +309,29 @@ ruler.addEventListener('pointerdown', event => {
   };
 });
 
+// Pont de défilement (PROTOTYPE, facultatif) : Grist ne dit rien au widget, mais la PAGE de Grist peut lui parler. Un script utilisateur
+// (labo/scroll-bridge.user.js) y suit la grille voisine et poste son défilement (et sa course) au widget, qui poste le sien en retour. Sans lui, rien ne change.
+let synced = false; // vrai dès que la page a répondu
+let fromGrid = 0; // le dernier défilement reçu de la grille
+let gridMax = 0; // sa course : de combien elle peut défiler (largeur du contenu moins largeur visible)
+// La règle doit pouvoir défiler exactement aussi loin que la grille (même course), sinon l'une arrive au bout avant l'autre et elles se décalent.
+const fit = () => {
+  const strip = ruler.firstElementChild;
+  if (synced && strip?.dataset.base) strip.style.width = `${Math.max(+strip.dataset.base, gridMax + ruler.clientWidth)}px`;
+};
+const hello = () => window.parent.postMessage({ collapsePlus: { hello: true } }, '*');
+window.addEventListener('message', event => {
+  const note = event.source === window.parent ? event.data?.collapsePlus : undefined;
+  if (!Number.isFinite(note?.grid) || !Number.isFinite(note?.max)) return;
+  fromGrid = note.grid;
+  if (!synced || note.max !== gridMax) { synced = true; gridMax = note.max; fit(); }
+  ruler.scrollLeft = note.grid;
+});
+ruler.addEventListener('scroll', () => { // un défilement qui ne vient pas de la grille (glisser, molette, pavé tactile) : on le lui renvoie
+  if (synced && Math.abs(ruler.scrollLeft - fromGrid) > 1) window.parent.postMessage({ collapsePlus: { ruler: Math.round(ruler.scrollLeft) } }, '*');
+});
+hello();
+
 function render() {
   gutter.style.width = `${ROW_NUMBERS}px`;
   if (!doc.section) {
@@ -320,11 +343,13 @@ function render() {
   const { tools, parts, width, form } = !draft ? groupsStep(view) : draft.step === 'pick' ? pickStep(view) : nameStep(view);
   const strip = node('div', { className: form ? 'cp-ruler is-form' : 'cp-ruler' }, ...parts);
   strip.style.width = width;
+  if (/px$/.test(width)) strip.dataset.base = parseFloat(width);
   const screen = draft?.step || 'groups'; // la personne cale la règle sur la grille à la main : elle garde sa position, sauf quand l'écran change
   const scrolled = screen === onScreen ? ruler.scrollLeft : 0;
   onScreen = screen;
   gutter.replaceChildren(...tools);
   ruler.replaceChildren(strip);
+  fit();
   ruler.scrollLeft = scrolled;
   ruler.classList.toggle('is-wide', ruler.scrollWidth > ruler.clientWidth + 1);
   // Un groupe replié et un groupe ouvert qui commencent au même endroit : le nom du groupe ouvert se range après la pastille (mesurée ici, une fois posée).
@@ -390,6 +415,7 @@ document.addEventListener('keydown', event => {
 const idle = () => !busy && !document.hidden && draft?.step !== 'name';
 const tick = async full => {
   try {
+    if (synced) hello(); // la course de la grille a pu changer (cadre redimensionné, colonnes ajoutées)
     if (idle() && (full || await changed(doc))) await refresh();
   } catch { /* un raté de relecture se rattrape au tour suivant */ }
 };
