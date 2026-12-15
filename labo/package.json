@@ -1,0 +1,13 @@
+{
+  "name": "collapse-plus-labo",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "description": "Labo « vrai Grist » (grist-static) pour mesurer Collapse+",
+  "dependencies": {
+    "grist-static": "0.1.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}

@@ -1,0 +1,55 @@
+/* Collapse+ : jetons de la charte Grist Factory (valeurs du kit commun, css/tokens.css) ; une base de gris et un seul bleu. */
+:root {
+  --bg: #f4f6fa; --surface: #ffffff; --surface-sunken: #eef1f6; --border: #dde2ea; --border-strong: #c3cad6;
+  --text: #1b2430; --text-muted: #5f6b7e; --accent-solid: #2f6fed; --accent-solid-hover: #2558c4; --on-accent: #ffffff;
+  --accent-ink: #2558c4; --accent-soft: #e8f0fe; --accent-soft-border: #c7dbfd; --danger-ink: #c53030;
+  --radius-sm: 7px; --scrim: rgba(15, 23, 42, .45); --z-dialog: 2100;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: light;
+}
+:root[data-grist-appearance="dark"] {
+  --bg: #171b23; --surface: #1e2430; --surface-sunken: #262e3c; --border: #323b4b; --border-strong: #465166;
+  --text: #e7ecf5; --text-muted: #9aa6bb; --accent-ink: #74a3f7; --accent-soft: #24324b; --accent-soft-border: #35507d;
+  --danger-ink: #f08a8a; --scrim: rgba(3, 6, 12, .62);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-grist-appearance]) {
+    --bg: #171b23; --surface: #1e2430; --surface-sunken: #262e3c; --border: #323b4b; --border-strong: #465166;
+    --text: #e7ecf5; --text-muted: #9aa6bb; --accent-ink: #74a3f7; --accent-soft: #24324b; --accent-soft-border: #35507d;
+    --danger-ink: #f08a8a; --scrim: rgba(3, 6, 12, .62);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 var(--font-ui); }
+.cp-bar { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; }
+.cp-groups { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.cp-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.cp-group, .cp-all, .cp-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.cp-group:hover:not(:disabled), .cp-all:hover:not(:disabled), .cp-btn:hover { border-color: var(--accent-solid); }
+.cp-group:focus-visible, .cp-all:focus-visible, .cp-btn:focus-visible, .cp-target select:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.cp-group:disabled, .cp-all:disabled { opacity: .55; cursor: not-allowed; }
+.cp-group.is-closed { background: var(--accent-soft); border-color: var(--accent-soft-border); color: var(--accent-ink); }
+.cp-group.is-mixed { border-style: dashed; }
+.cp-sign { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 3px; font-weight: 700; line-height: 1; }
+.cp-label { font-weight: 600; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.cp-count { color: var(--text-muted); font-size: 12px; }
+.cp-group.is-closed .cp-count { color: var(--accent-ink); }
+.cp-target { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.cp-target select { height: 28px; max-width: 220px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cp-message p { margin: 2px 0; color: var(--text-muted); }
+.cp-status { margin: 0 8px 6px; min-height: 0; color: var(--text-muted); }
+.cp-status:empty { display: none; }
+.cp-status[data-kind="error"] { color: var(--danger-ink); }
+.cp-scrim { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: 12px; background: var(--scrim); }
+.cp-scrim[hidden] { display: none; }
+.cp-dialog { width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 16px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.cp-dialog h2 { margin: 0 0 8px; font-size: 15px; }
+.cp-dialog p { margin: 0 0 14px; color: var(--text-muted); }
+.cp-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cp-primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.cp-primary:hover { background: var(--accent-solid-hover); }
