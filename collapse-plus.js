@@ -33,6 +33,7 @@ const MESSAGES = {
     jumpNoAddress: 'pas de saut vers la grille : adresse du document non reconnue',
     jumpNoRow: 'pas de saut vers la grille : ligne du curseur inconnue',
     jumpClick: 'Firefox : un clic dans la règle amène la grille ici',
+    jumpAllow: 'Firefox : un clic dans la règle amène la grille ici. Pour qu’elle suive seule : autoriser ce site dans la barre de Firefox.',
     jumpRefused: 'le navigateur a refusé de déplacer la grille (cliquer une fois dans le widget, puis réessayer)',
   },
   en: {
@@ -65,10 +66,11 @@ const MESSAGES = {
     jumpNoAddress: 'no jump to the grid: document address not recognised',
     jumpNoRow: 'no jump to the grid: cursor row unknown',
     jumpClick: 'Firefox: click in the ruler to bring the grid here',
+    jumpAllow: 'Firefox: click in the ruler to bring the grid here. To have it follow on its own: allow this site in Firefox’s bar.',
     jumpRefused: 'the browser refused to move the grid (click once in the widget, then try again)',
   },
 };
-const VERSION = 16; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
+const VERSION = 17; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -407,6 +409,7 @@ async function jump(cell) {
     proving = setTimeout(() => { proven = true; lastTry = false; note(null).catch(() => {}); }, 1500); // le widget est toujours là : la page ne s'est pas rechargée
   }
   const shown = layout(doc.columns, doc.groups).cells.filter(other => !other.hidden);
+  const blind = mustClick(); // Firefox, sans geste récent : cet essai dira si la personne a autorisé le site (voir « follow »)
   try {
     for (const { colRef } of [shown[0], shown.at(-1), cell]) {
       window.top.location.replace(`${address}#a1.s${doc.section}.r${cursorRow}.c${colRef}`);
@@ -415,9 +418,10 @@ async function jump(cell) {
   } catch { // le navigateur refuse à ce cadre de changer l'adresse de la page : rien n'est prouvé, la règle reste où elle est, et la personne le lit
     clearTimeout(proving);
     note(null).catch(() => {});
-    tell('jumpRefused');
+    if (blind) { free = false; entries = history.length; owe(true, true); } else tell('jumpRefused');
     return;
   }
+  if (blind) free = true;
   ruler.scrollLeft = cell.left - ROW_NUMBERS;
 }
 
@@ -435,20 +439,28 @@ function tell(reason) {
 // La molette suffit, sans aucun clic dans le widget : Chrome laisse un cadre d'un autre site mener la page vers une adresse du site de la page, même
 // sans geste (mesuré, bloqueur de redirections actif : labo/banc/deux-sites-serveur.mjs et sans-clic-serveur.mjs).
 // Firefox (144 et suivants), lui, ne le permet que dans les cinq secondes qui suivent un clic ou une touche dans le widget, et affiche sinon une barre
-// « redirection bloquée » (mesuré dans Firefox 162 : labo/banc/firefox-serveur.mjs). Hors de ce délai le widget ne tente donc rien : la molette
-// déplace la règle seule, la grille lui est « due » (`owed`), et le prochain clic dans le widget l'amène.
+// « redirection bloquée ». Sauf si la personne a autorisé le site de Grist : par cette barre (« Autoriser les fenêtres popup et les redirections
+// pour ce site ») ou dans les paramètres de Firefox. Alors tout passe sans geste (mesuré dans Firefox 162 : labo/banc/firefox-serveur.mjs et
+// firefox-libre-serveur.mjs). Le widget ne peut pas le savoir sans essayer : hors délai il essaie UNE fois (`free`). Accepté : la molette est libre.
+// Refusé : il n'essaie plus, la molette déplace la règle seule, la grille lui est « due » (`owed`) et le prochain clic dans le widget l'amène.
+// Il n'essaie de nouveau que si quelque chose a pu changer : la personne a répondu à la barre (Firefox fait alors lui-même le saut refusé, ce qui
+// ajoute une page à l'historique de l'onglet, seul signe que le cadre en voit), ou elle revient sur l'onglet (elle est peut-être passée par les paramètres).
 let owed = false;
-const mustClick = () => Number(navigator.userAgent.match(/Firefox\/(\d+)/)?.[1]) >= 144 && navigator.userActivation?.isActive === false;
-function owe(due) {
-  if (due) notice.textContent = text('jumpClick');
+let free; // Firefox, sans geste récent : pas encore essayé (undefined), accepté (true), refusé (false)
+let entries = 0; // la longueur de l'historique de l'onglet au moment du refus
+const mustClick = () => free !== true && Number(navigator.userAgent.match(/Firefox\/(\d+)/)?.[1]) >= 144 && navigator.userActivation?.isActive === false;
+function owe(due, first) {
+  if (due) notice.textContent = text(first ? 'jumpAllow' : 'jumpClick');
   else if (owed) notice.textContent = '';
   owed = due;
 }
 document.addEventListener('click', () => { if (owed) follow(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && free === false) free = undefined; });
 function follow() {
   if (draft) return;
   if (!canJump()) { if (doc?.groups.length) tell(jumpKey()); return; }
-  if (mustClick()) { owe(true); return; }
+  if (free === false && history.length !== entries) free = undefined;
+  if (free === false && mustClick()) { owe(true); return; }
   const x = ruler.scrollLeft + ROW_NUMBERS;
   const shown = layout(doc.columns, doc.groups).cells.filter(cell => !cell.hidden);
   jump(shown.reduce((best, cell) => (Math.abs(cell.left - x) < Math.abs(best.left - x) ? cell : best), shown[0]));
@@ -605,6 +617,7 @@ document.addEventListener('keydown', event => {
 const idle = () => !busy && !document.hidden && draft?.step !== 'name';
 const tick = async full => {
   try {
+    if (owed && free === false && history.length !== entries) follow(); // la personne vient de répondre à la barre de Firefox : la grille due arrive seule
     if (!idle() || !(full || await changed(doc))) return;
     const before = doc.columns;
     await refresh();

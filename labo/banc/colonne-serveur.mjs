@@ -1,6 +1,6 @@
 // Deux choses, sur un VRAI serveur Grist. 1. La règle se recale quand la personne touche une colonne de la grille (ici : sa largeur) : Grist écrit ce
-// geste dans le document, le widget le lit, et cette colonne est à l'écran. 2. Quand la grille ne peut pas suivre, le widget l'écrit en clair (essai
-// avec un navigateur qui se présente comme Firefox : la garde « un clic d'abord » joue, puis la grille suit une fois le cadre activé).
+// geste dans le document, le widget le lit, et cette colonne est à l'écran. 2. Sous un navigateur qui se présente comme Firefox et accepte le saut sans geste
+// (un Firefox où le site est autorisé), la molette suffit sans aucun clic (version 17 : le widget essaie une fois).
 //   bash ../vrai-serveur.sh ; node ../lab-server.mjs & ; node colonne-serveur.mjs
 import { openServer, state, rest, SITE, PANE } from './serveur.mjs';
 
@@ -61,22 +61,19 @@ const resize = async (page, by) => {
   await browser.close();
 }
 
-// 2. Avec un navigateur qui se présente comme Firefox (le vrai Firefox : firefox-serveur.mjs) : la règle bouge seule, un clic amène la grille.
+// 2. Avec un navigateur qui se présente comme Firefox et accepte le saut sans geste, comme un Firefox où la personne a autorisé le site (le vrai
+// Firefox, refus compris : firefox-serveur.mjs et firefox-libre-serveur.mjs) : depuis la version 17 le widget essaie une fois, et la molette suffit.
 {
   const { browser, page, frame, box, wait } = await open({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0' });
   await wheel(page, box.x + 500, box.y + box.h / 2, 6);
-  await wait(1200);
-  const grid = (await state(page)).left;
-  const seen = await ruler(frame);
-  check(grid === 0 && /^Firefox : un clic/.test(seen.notice), `sans clic, la grille ne suit pas (${grid}) et le widget dit quoi faire : « ${seen.notice} »`);
-  await page.mouse.click(box.x + box.w - 150, box.y + box.h / 2); // un clic sur un endroit vide de la règle
   await wait(1800);
-  const joined = { grid: (await state(page)).left, ...(await ruler(frame)) };
-  check(joined.grid === joined.left && joined.grid > 0 && !joined.notice, `un clic dans la règle : la grille la rejoint (grille ${joined.grid}, règle ${joined.left}), le message s'efface`);
+  const first = { grid: (await state(page)).left, ...(await ruler(frame)) };
+  check(first.grid === first.left && first.grid > 0 && !first.notice, `sans aucun clic, l'essai est accepté : la grille suit (grille ${first.grid}, règle ${first.left}), sans message`);
+  await wait(6000);
   await wheel(page, box.x + 500, box.y + box.h / 2, 2);
   await wait(1800);
-  const then = { grid: (await state(page)).left, ruler: (await ruler(frame)).left };
-  check(then.grid === then.ruler && then.grid > joined.grid, `molette juste après ce clic : la grille suit seule (grille ${then.grid}, règle ${then.ruler})`);
+  const then = { grid: (await state(page)).left, ...(await ruler(frame)) };
+  check(then.grid === then.left && then.grid > first.grid && !then.notice, `six secondes plus tard, toujours sans clic : la grille suit (grille ${then.grid}, règle ${then.left})`);
   await browser.close();
 }
 process.stdout.write(`\n${passed} vérifications passées, ${failed.length} ratée(s)${failed.length ? ' :\n  - ' + failed.join('\n  - ') : ''}\n`);
