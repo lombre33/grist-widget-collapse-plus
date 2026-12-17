@@ -37,3 +37,38 @@ test('un groupe replié tient à la jonction où ses colonnes étaient, sans lar
 test('un groupe dont toutes les colonnes ont disparu du document n’est pas dessiné', () => {
   assert.deepEqual(layout([column(1, 1)], [group(1, [9])]).spans, []);
 });
+
+// La teinte d'un groupe : les écritures que `paint` prépare (aucun Grist ici : on regarde seulement où elle écrit, et ce qu'elle garde).
+const paint = (...args) => JSON.parse(JSON.stringify(context.paint(...args)));
+const [PALETTE, spare] = [vm.runInContext('PALETTE', context), vm.runInContext('spare', context)];
+const [fill, ink] = PALETTE[0];
+const shown = (colRef, options = '', colOptions = '') => ({ colRef, fieldId: colRef * 10, options, colOptions });
+const written = action => [action[1], action[2], JSON.parse(action[3].widgetOptions)];
+
+test('la teinte s’écrit dans les options de la colonne, ou dans celles du champ s’il a ses propres réglages ; le reste est gardé', () => {
+  const actions = paint({ columns: [shown(1, '', '{"decimals":2}'), shown(2, '{"alignment":"left"}', '{"decimals":2}'), shown(3)] }, [1, 2], PALETTE[0]);
+  assert.deepEqual(actions.map(written), [
+    ['_grist_Tables_column', 1, { decimals: 2, headerFillColor: fill, headerTextColor: ink }],
+    ['_grist_Views_section_field', 20, { alignment: 'left', headerFillColor: fill, headerTextColor: ink }],
+  ]);
+});
+
+test('un en-tête que la personne a coloré elle-même n’est ni recouvert ni effacé', () => {
+  const columns = [shown(1, '', '{"headerFillColor":"#FF0000"}'), shown(2, '{"headerTextColor":"#00FF00"}')];
+  assert.deepEqual(paint({ columns }, [1, 2], PALETTE[0]), []);
+  assert.deepEqual(paint({ columns }, [1, 2]), []);
+});
+
+test('retirer une teinte ne retire que la nôtre, et n’écrit rien là où il n’y en a pas', () => {
+  const ours = JSON.stringify({ decimals: 2, headerFillColor: fill, headerTextColor: ink });
+  const actions = paint({ columns: [shown(1, '', ours), shown(2, ours), shown(3, '', '{"decimals":2}'), shown(4)] }, [1, 2, 3, 4]);
+  assert.deepEqual(actions.map(written), [['_grist_Tables_column', 1, { decimals: 2 }], ['_grist_Views_section_field', 20, { decimals: 2 }]]);
+});
+
+test('un groupe prend la teinte la moins portée, la première en cas d’égalité', () => {
+  assert.equal(spare([]), 1);
+  assert.equal(spare([{ color: 1 }, { color: 2 }, { color: 0 }]), 3);
+  assert.equal(spare(PALETTE.map((_, index) => ({ color: index + 1 }))), 1);
+  assert.equal(spare([...PALETTE.map((_, index) => ({ color: index + 1 })), { color: 1 }]), 2);
+});
+

@@ -25,6 +25,8 @@ const MESSAGES = {
     askNo: 'Ne pas créer',
     failed: 'Grist a refusé le changement : {error}',
     goTo: 'Amener la grille sur « {label} »',
+    tint: 'Colorer les en-têtes de « {label} » dans la grille',
+    untint: 'Retirer la couleur des en-têtes de « {label} »',
     jumpOff: 'Le saut vers la grille est coupé : l’adresse de cette page n’est plus celle que le widget connaît (document renommé ?).',
     jumpReady: 'saut vers la grille prêt',
     jumpReadonly: 'lecture seule, pas de saut vers la grille',
@@ -58,6 +60,8 @@ const MESSAGES = {
     askNo: 'Do not create',
     failed: 'Grist refused the change: {error}',
     goTo: 'Bring the grid to “{label}”',
+    tint: 'Colour the headers of “{label}” in the grid',
+    untint: 'Remove the header colour of “{label}”',
     jumpOff: 'Jumping to the grid is off: this page address is no longer the one the widget knows (document renamed?).',
     jumpReady: 'jump to the grid ready',
     jumpReadonly: 'read-only, no jump to the grid',
@@ -70,7 +74,7 @@ const MESSAGES = {
     jumpRefused: 'the browser refused to move the grid (click once in the widget, then try again)',
   },
 };
-const VERSION = 17; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
+const VERSION = 18; // le numéro de `collapse-plus.js?v=` dans index.html (test/hygiene.test.mjs vérifie qu'ils sont égaux) : à augmenter à chaque changement
 const params = new URLSearchParams(location.search);
 const language = /^en/i.test(params.get('language') || navigator.language) ? 'en' : 'fr';
 const readonly = params.get('readonly') === 'true';
@@ -105,11 +109,12 @@ function layout(columns, groups) {
 // Replier un groupe = retirer ses champs de la vue table (`_grist_Views_section_field`), comme « Masquer la colonne » ;
 // la place, la largeur et les options de chaque champ retiré sont gardées dans la ligne du groupe (`Hidden`) pour le remettre à l'identique.
 const FIELDS = '_grist_Views_section_field';
+const COLUMNS = '_grist_Tables_column';
 const GROUPS = 'CollapsePlus_Groups';
 const OLD_STATE = 'CollapsePlus_State'; // la 2e table des versions d'avant le 15/12/2026
 // `Doc` est une formule : l'adresse du document telle que Grist l'écrit (avec son nom), que le widget ne peut lire nulle part ailleurs. `Jump` garde
-// le saut en cours, le temps de savoir si la page s'est rechargée (voir « Aller à un groupe »).
-const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text'], ['Doc', 'Text', 'SELF_HYPERLINK()'], ['Jump', 'Text']];
+// le saut en cours, le temps de savoir si la page s'est rechargée (voir « Aller à un groupe »). `Color` : le numéro de la teinte du groupe (0 : aucune).
+const GROUP_COLUMNS = [['Section', 'Int'], ['Label', 'Text'], ['Cols', 'Text'], ['Hidden', 'Text'], ['Doc', 'Text', 'SELF_HYPERLINK()'], ['Jump', 'Text'], ['Color', 'Int']];
 const addColumn = (table, [id, type, formula]) => ['AddColumn', table, id, formula ? { type, isFormula: true, formula } : { type }];
 
 const apply = actions => grist.docApi.applyUserActions(actions);
@@ -127,7 +132,7 @@ async function migrate() {
   if (!tableIds.includes(GROUPS)) return;
   const groups = await fetchTable(GROUPS);
   const state = tableIds.includes(OLD_STATE) ? rows(await fetchTable(OLD_STATE)) : [];
-  const actions = GROUP_COLUMNS.filter(([id]) => !(id in groups)).map(column => addColumn(GROUPS, column)); // `Hidden` (15/12/2026), `Doc` et `Jump` (prototype du saut)
+  const actions = GROUP_COLUMNS.filter(([id]) => !(id in groups)).map(column => addColumn(GROUPS, column)); // `Hidden` (15/12/2026), `Doc` et `Jump` (le saut), `Color` (la teinte)
   const moved = [];
   for (const group of rows(groups)) {
     const own = state.filter(row => row.Section === group.Section && parseList(group.Cols).includes(row.Col));
@@ -143,7 +148,7 @@ async function migrate() {
 // Le document vu du widget : la vue table voisine, ses colonnes (visibles ou repliées) et les groupes de cette vue.
 async function load() {
   const [sections, fields, columns, tables, pages, tableIds, tableId] = await Promise.all([
-    fetchTable('_grist_Views_section'), fetchTable(FIELDS), fetchTable('_grist_Tables_column'), fetchTable('_grist_Tables'), fetchTable('_grist_Pages'),
+    fetchTable('_grist_Views_section'), fetchTable(FIELDS), fetchTable(COLUMNS), fetchTable('_grist_Tables'), fetchTable('_grist_Pages'),
     grist.docApi.listTables(), grist.selectedTable.getTableId(),
   ]);
   const hasTable = tableIds.includes(GROUPS);
@@ -159,10 +164,10 @@ async function load() {
   const meta = new Map(rows(columns).map(column => [column.id, column]));
   const saved = hasTable ? rows(await fetchTable(GROUPS)) : [];
   const groups = saved.filter(row => row.Section === section)
-    .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden), jump: parseNote(row.Jump) }));
+    .map(row => ({ id: row.id, label: row.Label, cols: parseList(row.Cols), hidden: parseList(row.Hidden), jump: parseNote(row.Jump), color: row.Color || 0 }));
   const shown = rows(fields).filter(field => field.parentId === section && labels.has(field.colRef))
     .map(field => ({ colRef: field.colRef, label: labels.get(field.colRef), pos: field.parentPos, width: field.width, options: field.widgetOptions, fieldId: field.id,
-      colId: meta.get(field.colRef).colId, computed: Boolean(meta.get(field.colRef).formula) })); // calculée : formule, ou valeur posée par une formule de déclenchement
+      colId: meta.get(field.colRef).colId, colOptions: meta.get(field.colRef).widgetOptions, computed: Boolean(meta.get(field.colRef).formula) })); // calculée : formule, ou valeur posée par une formule de déclenchement
   // Un champ replié que la personne a remis elle-même dans la vue n'est plus « replié ».
   const hidden = groups.flatMap(group => group.hidden).filter(h => !shown.some(field => field.colRef === h.col))
     .map(h => ({ colRef: h.col, pos: h.pos, hidden: true }));
@@ -183,12 +188,42 @@ async function createTable() {
   await apply([...GROUP_COLUMNS.map(column => addColumn(table, column)), ...spare.map(id => ['RemoveColumn', table, id])]);
 }
 
-const addGroup = (section, label, cols) =>
-  apply([['AddRecord', GROUPS, null, { Section: section, Label: label, Cols: JSON.stringify(cols) }]]);
+// La teinte d'un groupe : un fond et un texte posés sur les en-têtes de ses colonnes DANS LA GRILLE. Ce repère-là défile avec la grille, ce que la
+// règle ne sait pas faire (Grist ne montre pas son défilement au widget) ; le nom du groupe prend la même teinte dans la règle, qui en est la légende.
+const PALETTE = [['#CFE0FA', '#1F3F73'], ['#D5ECD0', '#27562A'], ['#F9E2C4', '#6B4310'], ['#EBD5F0', '#5B2A66'], ['#CDEBE8', '#1E5754'], ['#F8D5DE', '#7A2140']]; // [fond, texte] : 6,5:1 au moins
+// La teinte la moins portée (la première en cas d'égalité) : deux groupes n'ont la même que s'ils sont plus nombreux que les teintes.
+const spare = groups => {
+  const worn = n => groups.filter(group => group.color === n).length;
+  return PALETTE.map((_, index) => index + 1).reduce((best, n) => (worn(n) < worn(best) ? n : best));
+};
+// Les écritures qui posent la teinte `pair` sur les en-têtes des colonnes `cols` (sans `pair` : qui la retirent). Là où Grist la lit : dans les
+// options du champ s'il a ses propres réglages, sinon dans celles de la colonne (l'en-tête est alors coloré dans toutes les vues de cette table, comme
+// quand on le colore à la main). Les autres options sont gardées, et un en-tête que la personne a coloré elle-même n'est jamais touché.
+function paint(doc, cols, pair) {
+  return doc.columns.filter(column => cols.includes(column.colRef) && !column.hidden).flatMap(column => {
+    const [table, id, json] = column.options ? [FIELDS, column.fieldId, column.options] : [COLUMNS, column.colRef, column.colOptions];
+    const { headerFillColor: fill, headerTextColor: ink, ...rest } = parseNote(json);
+    const mine = PALETTE.some(([ourFill, ourInk]) => ourFill === fill && ourInk === ink);
+    if (fill || ink ? !mine : !pair) return []; // la couleur de la personne, ou rien à retirer
+    return [['UpdateRecord', table, id, { widgetOptions: JSON.stringify(pair ? { ...rest, headerFillColor: pair[0], headerTextColor: pair[1] } : rest) }]];
+  });
+}
+// Colorer ou décolorer un groupe : son numéro de teinte et ses en-têtes, d'une seule écriture (un seul Ctrl + Z dans Grist la défait en entier).
+function tint(doc, group) {
+  const color = group.color ? 0 : spare(doc.groups);
+  return apply([['UpdateRecord', GROUPS, group.id, { Color: color }], ...paint(doc, group.cols, PALETTE[color - 1])]);
+}
+
+// Un nouveau groupe prend une teinte si un groupe de la vue en porte déjà une : colorer la grille est un choix de la personne (le bouton « goutte »).
+function addGroup(doc, label, cols) {
+  const color = doc.groups.some(group => group.color) ? spare(doc.groups) : 0;
+  return apply([['AddRecord', GROUPS, null, { Section: doc.section, Label: label, Cols: JSON.stringify(cols), ...(color ? { Color: color } : {}) }], ...(color ? paint(doc, cols, PALETTE[color - 1]) : [])]);
+}
 
 async function removeGroup(doc, group) {
   if (group.hidden.length) await expand(doc, group); // jamais une colonne perdue : on la remet avant
-  await apply([['RemoveRecord', GROUPS, group.id]]);
+  const now = group.hidden.length ? await load() : doc; // ses champs viennent d'être recréés
+  await apply([...paint(now, group.cols), ['RemoveRecord', GROUPS, group.id]]); // ses en-têtes rendent sa teinte
 }
 
 function collapse(doc, group) {
@@ -282,11 +317,18 @@ function groupNode({ group, left, width, closed }, cells) {
     ...closed ? [node('span', { className: 'cp-count', textContent: group.hidden.length })] : []);
   const removeLabel = text('remove', { label: group.label });
   const remove = node('button', { className: 'cp-del', type: 'button', ariaLabel: removeLabel, title: removeLabel, disabled: locked(), onclick: () => act(() => removeGroup(doc, group)) }, icon('close'));
-  if (closed) return node('span', { className: 'cp-closed' }, toggle, remove);
+  const pair = PALETTE[group.color - 1];
+  const dress = element => { // un groupe coloré porte, dans la règle, le fond et le texte de ses en-têtes dans la grille
+    if (pair) { element.classList.add('is-tinted'); element.style.setProperty('--tint', pair[0]); element.style.setProperty('--ink', pair[1]); }
+    return element;
+  };
+  if (closed) return dress(node('span', { className: 'cp-closed' }, toggle, remove));
   const head = cells.find(cell => !cell.hidden && group.cols.includes(cell.colRef)); // sa première colonne visible : là où la grille ira
   const goLabel = text('goTo', { label: group.label });
   const go = node('button', { className: 'cp-go', type: 'button', ariaLabel: goLabel, title: goLabel, hidden: !canJump(), onclick: () => { jump(head); } }, icon('goto'));
-  return at(node('div', { className: 'cp-bracket' }, toggle, go, remove), left, width);
+  const tintLabel = text(pair ? 'untint' : 'tint', { label: group.label });
+  const drop = node('button', { className: 'cp-tint', type: 'button', ariaLabel: tintLabel, ariaPressed: String(Boolean(pair)), title: tintLabel, hidden: readonly, disabled: locked(), onclick: () => run(tint, [group]) }, icon('tint'));
+  return at(dress(node('div', { className: 'cp-bracket' }, toggle, go, drop, remove)), left, width);
 }
 
 // Création, 1re étape : les colonnes visibles, dans l'ordre de la grille, en pastilles nommées. Le widget ne sait pas où la grille a défilé (cadre d'un autre
@@ -605,7 +647,7 @@ const create = () => draft.picked.size > 1 && draft.name.trim() && act(async () 
     await createTable();
     doc = await load();
   }
-  await addGroup(doc.section, draft.name.trim(), [...draft.picked]);
+  await addGroup(doc, draft.name.trim(), [...draft.picked]);
   draft = null;
 });
 

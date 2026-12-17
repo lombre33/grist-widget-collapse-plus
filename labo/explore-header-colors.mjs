@@ -18,7 +18,7 @@ await frame.evaluate(async () => {
   const groups = [['Cofinancement', 'cofinancement', 'Cofinanceur_P', '#DCEBFF', '#1B3A6B'], ['2029', '2029_M10_Fonct', '2029_M30_Pers', '#E4F4E0', '#22521B'], ['Mois', 'Mois_05', 'Mois_09', '#FFF0D6', '#6B4A0B']];
   for (const [label, a, z, fill, text] of groups) {
     const cols = range(a, z);
-    await addGroup(d.section, label, cols.map(c => c.colRef));
+    await addGroup(d, label, cols.map(c => c.colRef));
     await grist.docApi.applyUserActions([['BulkUpdateRecord', '_grist_Views_section_field', cols.map(c => c.fieldId), { widgetOptions: cols.map(() => JSON.stringify({ headerFillColor: fill, headerTextColor: text })) }]]);
   }
   await refresh();

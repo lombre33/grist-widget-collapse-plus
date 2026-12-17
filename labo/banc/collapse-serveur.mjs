@@ -16,7 +16,7 @@ const col = colId => ids.fields.find(f => f.colId === colId).colRef;
 const range = (from, to) => ids.fields.slice(ids.fields.findIndex(f => f.colId === from), ids.fields.findIndex(f => f.colId === to) + 1).map(f => f.colRef);
 
 // La personne crée ses groupes (ici par les fonctions du widget, avec son accord pour la table).
-await widget.evaluate(async groups => { await createTable(); doc = await load(); for (const [label, cols] of groups) await addGroup(doc.section, label, cols); await refresh(); },
+await widget.evaluate(async groups => { await createTable(); doc = await load(); for (const [label, cols] of groups) await addGroup(doc, label, cols); await refresh(); },
   [['Début', range('Mois_03', 'Mois_06')], ['Proche', range('Mois_08', 'Mois_10')], ['Milieu', range('Mois_25', 'Mois_30')], ['Fin', range('Mois_50', 'Mois_55')]]);
 await wait(5500); // une relecture complète du widget (4 s)
 widget = await ready();
@@ -170,7 +170,7 @@ await browser.close();
   const wait = ms => page.waitForTimeout(ms);
   const ready = async () => { const f = await frame(); await f.waitForFunction(() => document.body.dataset.cp === 'ready', null, { timeout: 30000 }); return f; };
   let widget = await ready();
-  await widget.evaluate(async cols => { await createTable(); doc = await load(); await addGroup(doc.section, 'Proche', cols); await refresh(); }, ids.fields.slice(8, 11).map(f => f.colRef));
+  await widget.evaluate(async cols => { await createTable(); doc = await load(); await addGroup(doc, 'Proche', cols); await refresh(); }, ids.fields.slice(8, 11).map(f => f.colRef));
   await page.locator('.test-bc-doc').click(); await page.keyboard.press('Control+A'); await page.keyboard.type('Autre nom'); await page.keyboard.press('Enter');
   await wait(6000);
   widget = await ready();
