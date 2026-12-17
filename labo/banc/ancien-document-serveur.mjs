@@ -1,5 +1,5 @@
 // Un document qui avait déjà ses groupes AVANT « la grille suit la règle » (table CollapsePlus_Groups à quatre colonnes : Section, Label, Cols, Hidden),
-// rouvert avec le widget d'aujourd'hui, sur un VRAI serveur Grist : les colonnes `Doc` et `Jump` s'ajoutent-elles, le saut marche-t-il ?
+// rouvert avec le widget d'aujourd'hui, sur un VRAI serveur Grist : les colonnes `Doc`, `Jump` et `Color` s'ajoutent-elles, le saut marche-t-il ?
 //   bash ../vrai-serveur.sh ; node ../lab-server.mjs & ; node ancien-document-serveur.mjs
 import { openServer, state, rest, SITE } from './serveur.mjs';
 
@@ -30,7 +30,7 @@ let widget = await ready();
 await wait(5500);
 widget = await ready();
 const after = await columns();
-check(after.includes('Doc') && after.includes('Jump'), `après ouverture : les colonnes Doc et Jump sont ajoutées (${after.join(', ')})`);
+check(after.includes('Doc') && after.includes('Jump') && after.includes('Color'), `après ouverture : les colonnes Doc, Jump et Color sont ajoutées (${after.join(', ')})`);
 const known = await widget.evaluate(() => ({ bulle: document.querySelector('#cp-groups').title, cp: document.body.dataset.cp, notice: document.querySelector('#cp-status').textContent, address, cursorRow, can: canJump(), docUrl: doc.docUrl, own: doc.own, linked: doc.linked, groups: doc.groups.length, viseurs: [...document.querySelectorAll('.cp-go')].filter(b => !b.hidden).length }));
 process.stdout.write(`    ${JSON.stringify(known)}\n`);
 check(known.notice === '', `aucun message d'erreur dans le widget (« ${known.notice} »)`);

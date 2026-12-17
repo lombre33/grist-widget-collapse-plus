@@ -1,5 +1,5 @@
 // Les images du README, prises dans le VRAI Grist du labo (mêmes gestes que run-collapse.mjs) :
-//   docs/collapse-plus.gif  l'usage : replier et déplier des groupes ;   docs/ouvert.png, replie.png, creation.png, ouvert-sombre.png  des captures ;
+//   docs/collapse-plus.gif  l'usage : replier et déplier des groupes ;   docs/ouvert.png, replie.png, creation.png, couleurs.png, ouvert-sombre.png  des captures ;
 //   docs/installation.gif   la mise en place, de « Ajouter un widget » à la barre au-dessus de la vue table.
 // Lancer : `node lab-server.mjs &` puis `node capture-readme.mjs` (ffmpeg requis pour les GIF).
 import { execFileSync } from 'node:child_process';
@@ -117,6 +117,17 @@ async function usage(scheme) {
   await step(async () => { await click(group('2029')); await settled('2029', true); }, 1200);
   await step(async () => { await click(frame.locator('#cp-all')); await settled('2029', false); await settled('Cofinancement', false); }, 1400); // … le coin referme tout
   await step(async () => { await click(frame.locator('#cp-all')); await settled('2029', true); await settled('Cofinancement', true); }, 1800); // … et rouvre tout
+
+  // Hors animation : la goutte de chaque groupe colore ses en-têtes dans la grille (une capture fixe, en clair).
+  recording = false;
+  if (scheme === 'light') {
+    for (const [index, label] of ['Cofinancement', '2029'].entries()) {
+      await click(frame.locator('.cp-bracket', { has: frame.locator('.cp-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.cp-tint'));
+      await frame.waitForFunction(count => document.querySelectorAll('.cp-bracket.is-tinted').length === count && !document.querySelector('.cp-group:disabled'), index + 1, { timeout: 15000 });
+      await page.waitForTimeout(900);
+    }
+    await still('couleurs');
+  }
 
   await browser.close();
   return frames;

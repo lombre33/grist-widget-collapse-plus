@@ -36,7 +36,7 @@ const clipped = () => frame.evaluate(() => [...document.querySelectorAll('button
 
 // Rien ne recouvre un nom : les boutons de groupe et de la marge ne se chevauchent pas, restent dans le cadre, et un nom d'accolade est au-dessus de son filet.
 const overlaps = () => frame.evaluate(() => {
-  const boxes = [...document.querySelectorAll('.cp-group, .cp-tool, .cp-name, .cp-summary, .cp-chip')].filter(e => !e.closest('[hidden]')).map(e => [e.className.split(' ')[0] + ' ' + (e.textContent.trim() || e.id || e.querySelector?.('.cp-pick')?.dataset.label || ''), e.getBoundingClientRect(), e]);
+  const boxes = [...document.querySelectorAll('.cp-group, .cp-tool, .cp-name, .cp-summary, .cp-chip, .cp-go, .cp-tint')].filter(e => !e.closest('[hidden]')).map(e => [e.className.split(' ')[0] + ' ' + (e.textContent.trim() || e.id || e.querySelector?.('.cp-pick')?.dataset.label || ''), e.getBoundingClientRect(), e]);
   const clash = [];
   for (const [i, [nameA, a]] of boxes.entries()) for (const [nameB, b] of boxes.slice(i + 1)) {
     if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) clash.push(`${nameA} / ${nameB}`);
@@ -402,6 +402,32 @@ await toggle('Cofinancement', false);
 await toggle('Cofinancement', true);
 await toggle('2029', true);
 sameAsBefore(await settled(), 'deux groupes voisins dépliés un par un : même ordre');
+
+// 6 bis. La teinte d'un groupe (bouton « goutte ») : dans la règle, son nom prend la teinte, lisible en clair comme en sombre, sans rien recouvrir ; replié,
+// sa pastille la garde ; la goutte de nouveau la retire. Ce que la grille affiche alors se mesure sur un vrai serveur : banc/teinte-serveur.mjs.
+{
+  const drop = label => frame.locator('.cp-bracket', { has: frame.locator('.cp-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.cp-tint');
+  const said = await drop('Cofinancement').getAttribute('title');
+  await drop('Cofinancement').click();
+  await frame.locator('.cp-bracket.is-tinted').waitFor();
+  await page.waitForTimeout(500);
+  check(await frame.locator('.is-tinted').count() === 1 && await drop('Cofinancement').getAttribute('aria-pressed') === 'true', `goutte de « Cofinancement » (« ${said} ») : lui seul prend une teinte`);
+  await contrastCheck('du nom d’un groupe coloré', '.cp-bracket.is-tinted .cp-label', '.cp-bracket.is-tinted .cp-label');
+  await noOverlap('groupe coloré');
+  check((await clipped()).length === 0, 'groupe coloré : accolades et boutons tiennent dans la ligne');
+  await page.screenshot({ path: join(SHOTS, `collapse-5c-teinte-${LANG}-${SCHEME}.png`) });
+  await toggle('Cofinancement', false);
+  await page.waitForTimeout(500);
+  await contrastCheck('du nom d’un groupe coloré replié', '.cp-closed.is-tinted .cp-label', '.cp-closed.is-tinted .cp-label');
+  await contrastCheck('de son nombre de colonnes cachées', '.cp-closed.is-tinted .cp-count', '.cp-closed.is-tinted .cp-label');
+  await noOverlap('groupe coloré replié');
+  await page.screenshot({ path: join(SHOTS, `collapse-5d-teinte-replie-${LANG}-${SCHEME}.png`) });
+  await toggle('Cofinancement', true);
+  sameAsBefore(await settled(), 'groupe coloré replié puis déplié : même ordre');
+  await drop('Cofinancement').click();
+  await frame.locator('.is-tinted').waitFor({ state: 'detached' });
+  check(await frame.locator('.is-tinted').count() === 0 && await drop('Cofinancement').getAttribute('aria-pressed') === 'false', 'goutte de nouveau : la teinte est retirée');
+}
 
 // 7. Rechargement du cadre (Grist le fait à chaque changement d'accès) : groupes et état replié relus depuis le document.
 await toggle('2029', false);

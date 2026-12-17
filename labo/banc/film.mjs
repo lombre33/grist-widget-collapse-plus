@@ -12,7 +12,7 @@ const wait = ms => page.waitForTimeout(ms);
 const ready = async () => { const f = await frame(); await f.waitForFunction(() => document.body.dataset.cp === 'ready', null, { timeout: 30000 }); return f; };
 let widget = await ready();
 const range = (from, to) => ids.fields.slice(ids.fields.findIndex(f => f.colId === from), ids.fields.findIndex(f => f.colId === to) + 1).map(f => f.colRef);
-await widget.evaluate(async groups => { await createTable(); doc = await load(); for (const [label, cols] of groups) await addGroup(doc.section, label, cols); await refresh(); },
+await widget.evaluate(async groups => { await createTable(); doc = await load(); for (const [label, cols] of groups) await addGroup(doc, label, cols); await refresh(); },
   [['Trimestre 1', range('Mois_01', 'Mois_03')], ['Trimestre 2', range('Mois_04', 'Mois_06')], ['Trimestre 3', range('Mois_07', 'Mois_09')], ['Trimestre 4', range('Mois_10', 'Mois_12')], ['Année 2', range('Mois_13', 'Mois_24')], ['Année 3', range('Mois_25', 'Mois_36')]]);
 await wait(5500);
 widget = await ready();

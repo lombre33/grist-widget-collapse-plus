@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' https://docs.getgrist.com/grist-plugin-api.js; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Collapse+</title>
   <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-  <script src="collapse-plus.js?v=17" defer></script>
+  <script src="collapse-plus.js?v=18" defer></script>
   <style>
     /* Charte Grist Factory, en discret : une base de gris, un seul bleu, police du système, coins arrondis, 4,5:1 au moins (jetons du kit commun). */
     :root {
@@ -71,11 +71,19 @@
     .cp-sign { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 50%; }
     .cp-sign svg { width: 8px; height: 8px; stroke-width: 1.6; }
     .cp-label { overflow: hidden; text-overflow: ellipsis; }
-    .cp-go { justify-content: center; width: var(--row); color: var(--text-muted); opacity: .55; }
-    .cp-go:hover:not(:disabled), .cp-go:focus-visible { color: var(--text); opacity: 1; }
+    :is(.cp-go, .cp-tint) { justify-content: center; width: var(--row); color: var(--text-muted); opacity: .55; }
+    :is(.cp-go, .cp-tint):hover:not(:disabled), :is(.cp-go, .cp-tint):focus-visible { color: var(--text); opacity: 1; }
     .cp-del { justify-content: center; width: var(--row); margin-left: auto; color: var(--text-muted); opacity: 0; }
     .cp-del:hover:not(:disabled) { color: var(--danger-ink); }
     .cp-bracket:hover .cp-del, .cp-closed:hover .cp-del, .cp-del:focus-visible { opacity: 1; }
+
+    /* Un groupe coloré (bouton « goutte ») : son nom porte le fond et le texte que le widget a posés sur les en-têtes de ses colonnes dans la grille.
+       Mêmes valeurs en clair comme en sombre, comme dans la grille : la règle en est la légende. Le survol ne change pas le fond : le contraste est gardé. */
+    .cp-bracket.is-tinted .cp-group, .cp-bracket.is-tinted .cp-group:hover:not(:disabled) { background: var(--tint); color: var(--ink); }
+    .cp-bracket.is-tinted .cp-sign { border-color: var(--ink); }
+    .cp-tint[aria-pressed="true"] { opacity: 1; }
+    .cp-bracket.is-tinted::after, .cp-bracket.is-tinted:hover::after { border-color: light-dark(var(--ink), var(--tint)); }
+    .cp-closed.is-tinted { --accent-soft: var(--tint); --accent-ink: var(--ink); --accent-soft-border: color-mix(in srgb, var(--ink) 35%, var(--tint)); }
 
     /* Un groupe replié : une pastille bleue pâle posée à la jonction (plusieurs se suivent) ; le nombre de colonnes cachées cède la place au × au survol.
        L'éventuel groupe ouvert qui commence au même endroit décale son nom (padding posé par le script) : rien ne se recouvre. */
@@ -132,6 +140,7 @@
       <svg id="cp-i-check" viewBox="0 0 12 12"><path d="M2.5 6.5 5 9l4.5-5.5"/></svg>
       <svg id="cp-i-close" viewBox="0 0 12 12"><path d="m3 3 6 6M9 3 3 9"/></svg>
       <svg id="cp-i-goto" viewBox="0 0 12 12"><path d="M6 2.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4ZM6 .8v2M6 9.2v2M.8 6h2M9.2 6h2"/></svg>
+      <svg id="cp-i-tint" viewBox="0 0 12 12"><path d="M6 1.5C4.3 3.6 3 5.3 3 7.2a3 3 0 0 0 6 0c0-1.9-1.3-3.6-3-5.7Z"/></svg>
       <svg id="cp-i-next" viewBox="0 0 12 12"><path d="M2.5 6h7M6.5 3l3 3-3 3"/></svg>
       <svg id="cp-i-fold" viewBox="0 0 12 12"><path d="m2.5 3.5 2.5 2.5-2.5 2.5M9.5 3.5 7 6l2.5 2.5"/></svg>
       <svg id="cp-i-unfold" viewBox="0 0 12 12"><path d="M5 3.5 2.5 6 5 8.5M7 3.5 9.5 6 7 8.5"/></svg>
